@@ -1148,26 +1148,84 @@ function startTimer() {
   }, 1000);
 }
 
-function playTone(freq, dur, type = "sine", vol = 0.08) {
-  if (!soundOn || !window.AudioContext) return;
+function ensureAudio() {
+  if (!soundOn) return null;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
   try {
-    if (!audioCtx) audioCtx = new AudioContext();
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+    return audioCtx;
+  } catch (e) {
+    return null;
+  }
+}
+
+function playTone(freq, dur, type = "sine", vol = 0.14) {
+  const ctx = ensureAudio();
+  if (!ctx) return;
+  try {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
     osc.type = type;
-    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-    gain.gain.setValueAtTime(vol, audioCtx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
-    osc.connect(gain); gain.connect(audioCtx.destination);
-    osc.start(); osc.stop(audioCtx.currentTime + dur);
+    osc.frequency.setValueAtTime(freq, ctx.currentTime);
+    gain.gain.setValueAtTime(vol, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.start(); osc.stop(ctx.currentTime + dur);
   } catch (e) {}
 }
 
 function playClearSound(lines, curCombo) {
-  const base = 360 + Math.min(curCombo, 8) * 55;
-  for (let i = 0; i < Math.min(lines + 1, 4); i++) {
-    setTimeout(() => playTone(base + i * 110, 0.14, "triangle", 0.1), i * 55);
-  }
+  const ctx = ensureAudio();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    // 1. 쫀득한 크런치/파삭 노이즈 버스트 (블록 부서지는 질감)
+    const nLen = Math.floor(ctx.sampleRate * 0.14);
+    const nBuf = ctx.createBuffer(1, nLen, ctx.sampleRate);
+    const data = nBuf.getChannelData(0);
+    for (let i = 0; i < nLen; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (nLen * 0.28));
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = nBuf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(1400 + Math.min(curCombo, 8) * 160, now);
+    filter.Q.setValueAtTime(1.1, now);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.32, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    noise.connect(filter); filter.connect(nGain); nGain.connect(ctx.destination);
+    noise.start(now);
+
+    // 2. 묵직한 저음 톡! 펀치 (타격감)
+    const punch = ctx.createOscillator();
+    const pGain = ctx.createGain();
+    punch.type = "triangle";
+    punch.frequency.setValueAtTime(210, now);
+    punch.frequency.exponentialRampToValueAtTime(68, now + 0.13);
+    pGain.gain.setValueAtTime(0.28, now);
+    pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    punch.connect(pGain); pGain.connect(ctx.destination);
+    punch.start(now); punch.stop(now + 0.15);
+
+    // 3. 콤보 올라갈수록 높아지는 시원한 차임 아르페지오
+    const base = 420 + Math.min(curCombo, 8) * 65;
+    const steps = Math.min(lines + 2, 5);
+    for (let i = 0; i < steps; i++) {
+      const t = now + i * 0.055;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = i % 2 === 0 ? "triangle" : "sine";
+      osc.frequency.setValueAtTime(base + i * 125, t);
+      g.gain.setValueAtTime(0.22, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start(t); osc.stop(t + 0.23);
+    }
+  } catch (e) {}
 }
 
 function initBoardDom() {
