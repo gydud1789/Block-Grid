@@ -103,11 +103,20 @@
   .icon-btn:active { transform: scale(0.94); }
 
   .combo-bar {
-    height: 24px; display: flex; align-items: center; justify-content: center;
-    font-family: Pretendard, sans-serif; font-weight: 800; font-size: 16px; letter-spacing: 0.04em; color: #e4e4e7;
-    opacity: 0; transform: scale(0.85); transition: opacity .48s ease, transform .48s ease;
+    position: relative;
+    height: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    font-family: Pretendard, sans-serif; font-weight: 800; font-size: 15px; letter-spacing: 0.04em; color: var(--text);
+    opacity: 0; transform: scale(0.88); transition: opacity .25s ease, transform .25s ease;
   }
   .combo-bar.show { opacity: 1; transform: scale(1); }
+  .combo-track {
+    width: 120px; height: 4px; border-radius: 99px; background: rgba(128,128,128,0.28); overflow: hidden;
+  }
+  .combo-fill {
+    height: 100%; width: 100%; border-radius: 99px;
+    background: linear-gradient(90deg, #ef4444, #f59e0b, #22c55e);
+    transition: width 0.08s linear;
+  }
 
   .board-wrap {
     position: relative; width: 100%; max-width: 430px; aspect-ratio: 1 / 1;
@@ -778,6 +787,9 @@ try {
 } catch (e) {}
 let best = bestMap.casual;
 let combo = 0;
+let comboExpiresAt = 0;
+let comboTimerId = null;
+const COMBO_TIMEOUT_MS = 10000;
 let soundOn = localStorage.getItem("blockpang_sound") !== "off";
 let bgmOn = localStorage.getItem("grid7_bgm") !== "off";
 let vibOn = localStorage.getItem("grid7_vibrate") !== "off";
@@ -790,7 +802,7 @@ let bgmCasual = new Audio("bgm-casual.mp3");
 let bgmIntense = new Audio("bgm-intense.mp3");
 [bgmLobby, bgmCasual, bgmIntense].forEach(a => {
   a.loop = true;
-  a.volume = 0.36;
+  a.volume = 0.3;
   a.preload = "auto";
   a.addEventListener("ended", () => {
     if (bgmOn && appIsActive && !document.hidden && currentBgm === a) {
@@ -798,7 +810,7 @@ let bgmIntense = new Audio("bgm-intense.mp3");
     }
   });
 });
-bgmLobby.volume = 0.4;
+bgmLobby.volume = 0.3;
 try { bgmLobby.load(); } catch (e) {}
 let currentBgm = null;
 let appIsActive = true;
@@ -1181,49 +1193,135 @@ function playClearSound(lines, curCombo) {
   if (!ctx) return;
   try {
     const now = ctx.currentTime;
-    // 1. 쫀득한 크런치/파삭 노이즈 버스트 (블록 부서지는 질감)
-    const nLen = Math.floor(ctx.sampleRate * 0.14);
+    // 1~5연속 콤보 집중도 단계 (0.0 -> 1.0)
+    const cStep = Math.max(1, Math.min(curCombo, 5));
+    const focus = (cStep - 1) / 4; // 1콤보: 0.0, 2: 0.25, 3: 0.5, 4: 0.75, 5+: 1.0
+    const semiMap = [0, 2, 4, 7, 12]; // 1->5연속: 솔-라-시-레-높은솔(완전 1옥타브 상승!)
+    const root = 196 * Math.pow(2, semiMap[cStep - 1] / 12); // 한 옥타브 하향 (솔3~솔4)
+    const power = Math.min(1 + (lines - 1) * 0.22 + focus * 0.45, 2.05);
+
+    // 0. 2~5연속: 짧은 흡입/집중 라이저 (소리가 한 점으로 빨려들며 긴장감 조이기)
+    if (cStep >= 2) {
+      const riserDur = 0.045 + focus * 0.045;
+      const riser = ctx.createOscillator();
+      const rf = ctx.createBiquadFilter();
+      const rg = ctx.createGain();
+      riser.type = cStep >= 4 ? "sawtooth" : "sine";
+      rf.type = "bandpass";
+      rf.frequency.setValueAtTime(root * 0.6, now);
+      rf.frequency.exponentialRampToValueAtTime(root * 2.2, now + riserDur);
+      rf.Q.setValueAtTime(1.5 + focus * 3.5, now);
+      riser.frequency.setValueAtTime(root * 0.5, now);
+      riser.frequency.exponentialRampToValueAtTime(root * (1.2 + focus * 0.6), now + riserDur);
+      rg.gain.setValueAtTime(0.001, now);
+      rg.gain.linearRampToValueAtTime(0.09 + focus * 0.12, now + riserDur);
+      rg.gain.exponentialRampToValueAtTime(0.001, now + riserDur + 0.02);
+      riser.connect(rf); rf.connect(rg); rg.connect(ctx.destination);
+      riser.start(now); riser.stop(now + riserDur + 0.03);
+    }
+
+    const hitAt = now + (cStep >= 2 ? 0.035 + focus * 0.03 : 0);
+
+    // 1. 묵직한 서브 임팩트 (5콤보로 갈수록 더 단단하고 팽팽하게 쾅!)
+    const sub = ctx.createOscillator();
+    const subFilter = ctx.createBiquadFilter();
+    const subGain = ctx.createGain();
+    sub.type = "sawtooth";
+    sub.frequency.setValueAtTime(150 + focus * 55, hitAt);
+    sub.frequency.exponentialRampToValueAtTime(42 + focus * 12, hitAt + 0.22);
+    subFilter.type = "lowpass";
+    subFilter.frequency.setValueAtTime(420 + focus * 380, hitAt);
+    subFilter.frequency.exponentialRampToValueAtTime(110, hitAt + 0.22);
+    subGain.gain.setValueAtTime(Math.min(0.24 * power, 0.44), hitAt);
+    subGain.gain.exponentialRampToValueAtTime(0.001, hitAt + 0.25);
+    sub.connect(subFilter); subFilter.connect(subGain); subGain.connect(ctx.destination);
+    sub.start(hitAt); sub.stop(hitAt + 0.26);
+
+    // 2. 파쇄 크런치 메인 (콤보 오를수록 Q값이 좁아져 소리가 한 점으로 응축!)
+    const nLen = Math.floor(ctx.sampleRate * 0.15);
     const nBuf = ctx.createBuffer(1, nLen, ctx.sampleRate);
     const data = nBuf.getChannelData(0);
     for (let i = 0; i < nLen; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (nLen * 0.28));
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (nLen * (0.26 - focus * 0.08)));
     }
     const noise = ctx.createBufferSource();
     noise.buffer = nBuf;
     const filter = ctx.createBiquadFilter();
     filter.type = "bandpass";
-    filter.frequency.setValueAtTime(1400 + Math.min(curCombo, 8) * 160, now);
-    filter.Q.setValueAtTime(1.1, now);
+    filter.frequency.setValueAtTime(1600 + focus * 1600, hitAt);
+    filter.Q.setValueAtTime(0.75 + focus * 2.4, hitAt);
     const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(0.32, now);
-    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    nGain.gain.setValueAtTime(Math.min(0.28 * power, 0.44), hitAt);
+    nGain.gain.exponentialRampToValueAtTime(0.001, hitAt + 0.16);
     noise.connect(filter); filter.connect(nGain); nGain.connect(ctx.destination);
-    noise.start(now);
+    noise.start(hitAt);
 
-    // 2. 묵직한 저음 톡! 펀치 (타격감)
-    const punch = ctx.createOscillator();
-    const pGain = ctx.createGain();
-    punch.type = "triangle";
-    punch.frequency.setValueAtTime(210, now);
-    punch.frequency.exponentialRampToValueAtTime(68, now + 0.13);
-    pGain.gain.setValueAtTime(0.28, now);
-    pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-    punch.connect(pGain); pGain.connect(ctx.destination);
-    punch.start(now); punch.stop(now + 0.15);
+    // 3. 파편 크랙 연타 (콤보 오를수록 더 촘촘·선명하게 집중!)
+    const shards = Math.min(3 + lines + cStep, 9);
+    const shardGap = 0.028 - focus * 0.011;
+    for (let s = 0; s < shards; s++) {
+      const t = hitAt + 0.015 + s * shardGap + Math.random() * 0.008;
+      const sLen = Math.floor(ctx.sampleRate * 0.036);
+      const sBuf = ctx.createBuffer(1, sLen, ctx.sampleRate);
+      const sd = sBuf.getChannelData(0);
+      for (let i = 0; i < sLen; i++) {
+        sd[i] = (Math.random() * 2 - 1) * Math.exp(-i / (sLen * 0.16));
+      }
+      const sn = ctx.createBufferSource();
+      sn.buffer = sBuf;
+      const sf = ctx.createBiquadFilter();
+      sf.type = "highpass";
+      sf.frequency.setValueAtTime(2400 + focus * 1800 + s * 280, t);
+      const sg = ctx.createGain();
+      sg.gain.setValueAtTime(0.14 + focus * 0.08, t);
+      sg.gain.exponentialRampToValueAtTime(0.001, t + 0.038);
+      sn.connect(sf); sf.connect(sg); sg.connect(ctx.destination);
+      sn.start(t);
+    }
 
-    // 3. 콤보 올라갈수록 높아지는 시원한 차임 아르페지오
-    const base = 420 + Math.min(curCombo, 8) * 65;
-    const steps = Math.min(lines + 2, 5);
-    for (let i = 0; i < steps; i++) {
-      const t = now + i * 0.055;
+    // 4. 크리스탈 차임 + 배음 (1->5연속으로 간격이 좁아지며 타이트하게 몰림!)
+    const intervals = cStep >= 5 ? [0, 4, 7, 12, 16, 19] : (lines >= 2 || cStep >= 3 ? [0, 4, 7, 12, 16] : [0, 4, 7, 12]);
+    const stepGap = 0.058 - focus * 0.022;
+    intervals.forEach((st, i) => {
+      const t = hitAt + 0.015 + i * stepGap;
+      const freq = root * Math.pow(2, st / 12);
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = i % 2 === 0 ? "triangle" : "sine";
-      osc.frequency.setValueAtTime(base + i * 125, t);
-      g.gain.setValueAtTime(0.22, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.17 + focus * 0.07, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.30 + focus * 0.12);
       osc.connect(g); g.connect(ctx.destination);
-      osc.start(t); osc.stop(t + 0.23);
+      osc.start(t); osc.stop(t + 0.44);
+
+      // 고음 배음 집중
+      const hi = ctx.createOscillator();
+      const hg = ctx.createGain();
+      hi.type = "sine";
+      hi.frequency.setValueAtTime(freq * 2, t);
+      hg.gain.setValueAtTime(0.055 + focus * 0.055, t);
+      hg.gain.exponentialRampToValueAtTime(0.001, t + 0.18 + focus * 0.08);
+      hi.connect(hg); hg.connect(ctx.destination);
+      hi.start(t); hi.stop(t + 0.28);
+    });
+
+    // 5. 3콤보 이상 / 2줄 이상: 집중 폭발 스파클 팡파르 (5콤보 MAX 풀버스트!)
+    if (lines >= 2 || cStep >= 3) {
+      const t0 = hitAt + 0.06;
+      const chord = cStep >= 5 ? [12, 16, 19, 24] : [12, 16, 19];
+      chord.forEach((st, idx) => {
+        const sw = ctx.createOscillator();
+        const swg = ctx.createGain();
+        sw.type = cStep >= 5 ? "triangle" : "sine";
+        const fEnd = root * Math.pow(2, st / 12);
+        sw.frequency.setValueAtTime(fEnd * 0.9, t0 + idx * 0.025);
+        sw.frequency.exponentialRampToValueAtTime(fEnd, t0 + idx * 0.025 + 0.1);
+        swg.gain.setValueAtTime(0.001, t0 + idx * 0.025);
+        swg.gain.linearRampToValueAtTime(0.09 + focus * 0.07, t0 + idx * 0.025 + 0.05);
+        swg.gain.exponentialRampToValueAtTime(0.001, t0 + idx * 0.025 + 0.42);
+        sw.connect(swg); swg.connect(ctx.destination);
+        sw.start(t0 + idx * 0.025); sw.stop(t0 + idx * 0.025 + 0.45);
+      });
     }
   } catch (e) {}
 }
@@ -1402,18 +1500,61 @@ function showFloat(text) {
   setTimeout(() => el.remove(), 1100);
 }
 
+function stopComboTimer() {
+  if (comboTimerId) { clearInterval(comboTimerId); comboTimerId = null; }
+}
+
+function resetCombo() {
+  stopComboTimer();
+  combo = 0;
+  comboExpiresAt = 0;
+  comboBar.classList.remove("show");
+  comboBar.innerHTML = "";
+}
+
+function startComboTimer() {
+  stopComboTimer();
+  comboExpiresAt = Date.now() + COMBO_TIMEOUT_MS;
+  const tick = () => {
+    const rem = comboExpiresAt - Date.now();
+    if (rem <= 0 || combo < 1) {
+      resetCombo();
+      return;
+    }
+    if (combo >= 1) {
+      const _en = (localStorage.getItem("blockgrid_lang") || ((navigator.language || "").toLowerCase().startsWith("ko") ? "ko" : "en")) === "en";
+      const sec = (rem / 1000).toFixed(1);
+      const pct = Math.max(0, Math.min(100, (rem / COMBO_TIMEOUT_MS) * 100));
+      const label = combo >= 2
+        ? (_en ? `${combo} COMBO!! · ${sec}s` : `${combo} 콤보!! · ${sec}초`)
+        : (_en ? `COMBO READY · ${sec}s` : `콤보 대기 · ${sec}초`);
+      let txtEl = comboBar.querySelector(".combo-txt");
+      let fillEl = comboBar.querySelector(".combo-fill");
+      if (!txtEl || !fillEl) {
+        comboBar.innerHTML = `<span class="combo-txt"></span><div class="combo-track"><div class="combo-fill"></div></div>`;
+        txtEl = comboBar.querySelector(".combo-txt");
+        fillEl = comboBar.querySelector(".combo-fill");
+      }
+      txtEl.textContent = label;
+      fillEl.style.width = `${pct}%`;
+      comboBar.classList.add("show");
+    }
+  };
+  tick();
+  comboTimerId = setInterval(tick, 100);
+}
+
 function showCombo(c) {
-  if (c >= 2) {
-    const _en = (localStorage.getItem("blockgrid_lang") || ((navigator.language || "").toLowerCase().startsWith("ko") ? "ko" : "en")) === "en";
-    comboBar.textContent = _en ? `${c} COMBO!!` : `${c} 콤보!!`;
-    comboBar.classList.add("show");
+  if (c >= 1) {
+    startComboTimer();
   } else {
-    comboBar.classList.remove("show");
+    resetCombo();
   }
 }
 
 function triggerGameOver(reasonText) {
   stopTimer();
+  resetCombo();
   boardWrap.classList.remove("danger-pulse");
   vibrate([40, 30, 60]);
   saveScoreToRanks(score, gameMode);
@@ -1480,7 +1621,7 @@ function placePiece(slotKey, r0, c0) {
     const labelTag = totalLines >= 3 ? `트리플! ` : (totalLines === 2 ? `더블! ` : "");
     const timeTag = gameMode === "survival" ? ` · +${totalLines * 5}s` : "";
     showFloat(`${labelTag}+${bonus}${timeTag}`);
-    vibrate([18, 22, 28]);
+    vibrate(totalLines >= 3 ? [25, 20, 35, 20, 50] : (totalLines === 2 ? [20, 18, 36] : [18, 22, 28]));
     boardWrap.classList.remove("shake");
     void boardWrap.offsetWidth;
     boardWrap.classList.add("shake");
@@ -1537,8 +1678,10 @@ function placePiece(slotKey, r0, c0) {
       checkGameOver();
     }, 540);
   } else {
-    combo = 0;
-    showCombo(0);
+    // 10초 콤보 유지 타이머가 남아 있으면 콤보 유지! (만료 시 자동 초기화)
+    if (combo > 0 && Date.now() >= comboExpiresAt) {
+      resetCombo();
+    }
     renderTray();
     if (hand.every(x => x === null)) dealHand();
     saveGameState();
