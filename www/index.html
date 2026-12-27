@@ -1,0 +1,1913 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Block Grid</title>
+<style>
+  :root {
+    --bg: #0f1014;
+    --panel: #191a20;
+    --board-bg: #131419;
+    --cell-empty: #22242c;
+    --cell-border: rgba(255,255,255,0.08);
+    --text: #f4f4f5;
+    --muted: #a1a1aa;
+    --accent: #e4e4e7;
+    --gold: #f4f4f5;
+    --danger: #e11d48;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: Pretendard, -apple-system, BlinkMacSystemFont, sans-serif;
+    overflow: hidden;
+    touch-action: none;
+  }
+  .app {
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    width: 100%; max-width: 500px; height: 100%; margin: 0 auto;
+    padding: calc(env(safe-area-inset-top) + 12px) 8px calc(env(safe-area-inset-bottom) + 14px);
+    gap: 8px;
+  }
+  .topbar {
+    width: 100%; max-width: 430px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 0 2px;
+  }
+  .brand {
+    font-family: Pretendard, -apple-system, sans-serif;
+    font-weight: 900; font-size: 20px; letter-spacing: -0.03em; color: #f4f4f5;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .scores {
+    display: flex; align-items: center; gap: 8px;
+  }
+  .score-box {
+    background: var(--panel); border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 14px; padding: 6px 12px; min-width: 78px; text-align: center;
+  }
+  .score-k { font-size: 11px; color: var(--muted); font-weight: 600; margin: 0; line-height: 1.2; }
+  .score-v { font-size: 20px; font-weight: 800; color: var(--text); margin: 2px 0 0; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .score-box.best .score-v { color: var(--gold); }
+  .icon-btn {
+    width: 42px; height: 42px; border-radius: 12px;
+    background: var(--panel); border: 1px solid rgba(255,255,255,0.08);
+    color: var(--text); font-size: 18px; display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+  }
+  .icon-btn:active { transform: scale(0.94); }
+
+  .combo-bar {
+    height: 24px; display: flex; align-items: center; justify-content: center;
+    font-family: Pretendard, sans-serif; font-weight: 800; font-size: 16px; letter-spacing: 0.04em; color: #e4e4e7;
+    opacity: 0; transform: scale(0.85); transition: opacity .48s ease, transform .48s ease;
+  }
+  .combo-bar.show { opacity: 1; transform: scale(1); }
+
+  .board-wrap {
+    position: relative; width: 100%; max-width: 430px; aspect-ratio: 1 / 1;
+    background: var(--board-bg); border-radius: 18px; padding: 7px;
+    border: 2px solid rgba(255,255,255,0.09);
+    box-shadow: 0 18px 40px rgba(0,0,0,0.45);
+  }
+  .board {
+    display: grid; grid-template-columns: repeat(7, 1fr); grid-template-rows: repeat(7, 1fr);
+    gap: 5px; width: 100%; height: 100%;
+  }
+  .cell {
+    background: var(--cell-empty); border-radius: 7px;
+    border: 1px solid var(--cell-border);
+    transition: transform .12s ease, background-color .1s ease, box-shadow .12s ease;
+    position: relative;
+  }
+  .cell.filled {
+    border-color: rgba(255,255,255,0.34);
+    box-shadow: inset 0 3px 0 rgba(255,255,255,0.32), inset 0 -3px 0 rgba(0,0,0,0.28);
+  }
+  .cell.ghost-ok {
+    background: rgba(244,244,245,0.26) !important;
+    border-color: rgba(255,255,255,0.78) !important;
+  }
+  .cell.preview-clear {
+    filter: brightness(1.3);
+    box-shadow: 0 0 12px rgba(244,244,245,0.45), inset 0 0 0 1.5px rgba(244,244,245,0.85);
+  }
+  .cell.pop {
+    animation: popOut .56s ease;
+  }
+  @keyframes popOut {
+    0% { transform: scale(1); filter: brightness(1.9); }
+    45% { transform: scale(1.14); filter: brightness(1.4); }
+    100% { transform: scale(0.86); filter: brightness(1); }
+  }
+
+  .float-score {
+    position: absolute; left: 50%; top: 44%; transform: translate(-50%, -50%);
+    font-family: Pretendard, sans-serif; font-weight: 900; font-size: 30px; letter-spacing: -0.02em; color: #f4f4f5;
+    text-shadow: 0 4px 16px rgba(0,0,0,0.8); pointer-events: none; z-index: 20;
+    animation: floatUp 1.05s ease forwards;
+  }
+  @keyframes floatUp {
+    0% { opacity: 0; transform: translate(-50%, -25%) scale(0.7); }
+    25% { opacity: 1; transform: translate(-50%, -50%) scale(1.15); }
+    100% { opacity: 0; transform: translate(-50%, -115%) scale(1); }
+  }
+
+  .item-bar {
+    width: 100%; max-width: 430px; display: grid; grid-template-columns: 1fr; gap: 8px;
+  }
+  .item-btn {
+    min-height: 38px; border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.12); background: var(--panel);
+    color: #e4e4e7; font-size: 13px; font-weight: 700; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    transition: background-color .15s ease, border-color .15s ease, transform .1s ease;
+  }
+  .item-btn:active { transform: scale(0.97); }
+  .item-btn.active {
+    background: #f4f4f5; color: #0f1014; border-color: #f4f4f5;
+  }
+  .item-btn .cnt {
+    font-size: 11px; font-weight: 800; padding: 1px 6px; border-radius: 99px;
+    background: rgba(255,255,255,0.12); color: #f4f4f5;
+  }
+  .item-btn.active .cnt {
+    background: rgba(15,16,20,0.15); color: #0f1014;
+  }
+  .tray.item-mode .slot:not(.empty),
+  .tray.item-mode .hold-slot:not(.empty) {
+    box-shadow: inset 0 0 0 1.5px rgba(244,244,245,0.55);
+  }
+  .tray {
+    width: 100%; max-width: 430px; height: 120px;
+    background: var(--panel); border-radius: 18px;
+    border: 1px solid rgba(255,255,255,0.08);
+    display: grid; grid-template-columns: repeat(3, 1fr) 88px; align-items: center; justify-items: center;
+    padding: 8px; gap: 6px;
+  }
+  .hold-slot {
+    width: 100%; height: 100%;
+    border-radius: 12px;
+    border: 1.5px dashed rgba(212,212,216,0.32);
+    background: rgba(255,255,255,0.03);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    position: relative; cursor: grab;
+    transition: border-color .15s ease, background-color .15s ease, transform .12s ease;
+  }
+  .hold-slot.drag-over {
+    border-color: #f4f4f5;
+    background: rgba(255,255,255,0.1);
+    transform: scale(1.04);
+  }
+  .hold-slot.blocked { opacity: 0.42; }
+  .hold-slot.dragging { opacity: 0.22; }
+  .hold-label {
+    font-size: 10px; font-weight: 800; letter-spacing: 0.08em;
+    color: #a1a1aa; position: absolute; top: 5px; left: 0; right: 0; text-align: center;
+    pointer-events: none;
+  }
+  .hold-empty {
+    font-size: 11px; color: #52525b; font-weight: 600; margin-top: 8px;
+    pointer-events: none;
+  }
+  .slot {
+    width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+    border-radius: 12px; cursor: grab; transition: opacity .15s ease, transform .12s ease;
+  }
+  .slot:active { cursor: grabbing; }
+  .slot.empty { pointer-events: none; }
+  .slot.dragging { opacity: 0.22; }
+  .slot.blocked { opacity: 0.42; }
+  .mini-grid {
+    display: grid; gap: 3px;
+  }
+  .mini-cell {
+    width: 18px; height: 18px; border-radius: 4px;
+    border: 1px solid rgba(255,255,255,0.22);
+    box-shadow: inset 0 2px 0 rgba(255,255,255,0.28), inset 0 -2px 0 rgba(0,0,0,0.22);
+  }
+  .mini-cell.blank { background: transparent; border: none; box-shadow: none; }
+
+  .drag-layer {
+    position: fixed; left: 0; top: 0; pointer-events: none; z-index: 100;
+    transform: translate(-50%, -50%); display: none;
+    filter: drop-shadow(0 14px 24px rgba(0,0,0,0.55));
+  }
+  .drag-grid { display: grid; gap: 4px; }
+  .drag-cell {
+    border-radius: 7px; border: 1px solid rgba(255,255,255,0.28);
+    box-shadow: inset 0 3px 0 rgba(255,255,255,0.32), inset 0 -3px 0 rgba(0,0,0,0.2);
+  }
+  .drag-cell.blank { background: transparent; border: none; box-shadow: none; }
+
+  .ad-banner-slot {
+    width: 100%; max-width: 430px; height: 54px; flex-shrink: 0;
+    border-radius: 12px; border: 1px dashed rgba(255,255,255,0.14);
+    background: rgba(255,255,255,0.03);
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    font-size: 11px; color: #71717a; letter-spacing: 0.04em;
+  }
+  .ad-badge {
+    font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 4px;
+    background: rgba(255,255,255,0.08); color: #a1a1aa;
+  }
+  .btn-revive {
+    width: 100%; min-height: 48px; border: 1px solid rgba(255,255,255,0.22); border-radius: 14px;
+    background: #27272a; color: #f4f4f5; margin-bottom: 10px;
+    font-family: Pretendard, sans-serif; font-weight: 800; font-size: 15px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .btn-revive:active { transform: scale(0.97); }
+  .btn-revive:disabled { opacity: 0.4; cursor: not-allowed; }
+  .lobby {
+    position: fixed; inset: 0; z-index: 150;
+    background: var(--bg);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: calc(env(safe-area-inset-top) + 24px) 24px calc(env(safe-area-inset-bottom) + 24px);
+    gap: 24px;
+    opacity: 1; transform: scale(1); visibility: visible;
+    transition: opacity .45s ease, transform .45s ease, visibility .45s ease;
+  }
+  .lobby.hide {
+    opacity: 0; transform: scale(1.03); visibility: hidden; pointer-events: none;
+  }
+  .lobby-mark {
+    display: grid; grid-template-columns: repeat(2, 18px); gap: 5px;
+    padding: 16px; border-radius: 20px; background: var(--panel);
+    border: 1px solid rgba(255,255,255,0.1);
+    box-shadow: 0 18px 40px rgba(0,0,0,0.45);
+  }
+  .lobby-mark span {
+    width: 18px; height: 18px; border-radius: 5px;
+  }
+  .lobby-title {
+    text-align: center;
+  }
+  .lobby-title h1 {
+    font-size: 28px; font-weight: 900; letter-spacing: -0.03em; margin: 0 0 6px; color: #f4f4f5;
+  }
+  .lobby-title p {
+    font-size: 13px; color: var(--muted); margin: 0;
+  }
+  .mode-stack {
+    width: 100%; max-width: 320px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .mode-btn {
+    width: 100%; min-height: 70px; border-radius: 16px; padding: 14px 18px;
+    border: 1px solid rgba(255,255,255,0.12); background: var(--panel);
+    color: var(--text); text-align: left; cursor: pointer;
+    display: flex; flex-direction: column; gap: 4px;
+    transition: transform .12s ease, border-color .15s ease, background-color .15s ease;
+  }
+  .mode-btn:active { transform: scale(0.98); }
+  .mode-btn.primary {
+    background: #f4f4f5; color: #0f1014; border-color: #f4f4f5;
+  }
+  .mode-btn .m-title { font-size: 17px; font-weight: 900; letter-spacing: -0.01em; }
+  .mode-btn .m-desc { font-size: 12px; opacity: 0.72; font-weight: 500; }
+  .lobby-sub-actions {
+    display: flex; gap: 10px; width: 100%; max-width: 320px;
+  }
+  .lobby-sub-btn {
+    flex: 1; min-height: 44px; border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.04);
+    color: #d4d4d8; font-size: 13px; font-weight: 700; cursor: pointer;
+  }
+  .lobby-sub-btn:active { transform: scale(0.97); }
+  .timer-pill {
+    display: none; align-items: center; gap: 4px;
+    background: var(--panel); border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 14px; padding: 6px 12px; font-size: 18px; font-weight: 900;
+    color: #f4f4f5; font-variant-numeric: tabular-nums;
+  }
+  .timer-pill.show { display: flex; }
+  .timer-pill.low { color: #fda4af; border-color: rgba(244,63,94,0.45); }
+  .rank-tabs {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+    background: rgba(255,255,255,0.04); padding: 4px; border-radius: 12px; margin-top: 12px;
+  }
+  .rank-tab {
+    min-height: 36px; border: none; border-radius: 9px; background: transparent;
+    color: #a1a1aa; font-size: 13px; font-weight: 700; cursor: pointer;
+  }
+  .rank-tab.active { background: #f4f4f5; color: #0f1014; }
+  .board-wrap.shake {
+    animation: boardShake .52s ease;
+  }
+  @keyframes boardShake {
+    0%, 100% { transform: translate(0, 0); }
+    25% { transform: translate(-3px, 2px); }
+    50% { transform: translate(3px, -2px); }
+    75% { transform: translate(-2px, -1px); }
+  }
+  .board-wrap.danger-pulse {
+    border-color: rgba(244,63,94,0.65);
+    animation: dangerPulse .9s ease-in-out infinite;
+  }
+  @keyframes dangerPulse {
+    0%, 100% { box-shadow: 0 18px 40px rgba(0,0,0,0.45), 0 0 0 0 rgba(244,63,94,0.28); }
+    50% { box-shadow: 0 18px 40px rgba(0,0,0,0.45), 0 0 22px 2px rgba(244,63,94,0.35); }
+  }
+  .particle {
+    position: absolute; width: 7px; height: 7px; border-radius: 2px;
+    pointer-events: none; z-index: 30;
+    animation: pFly .78s cubic-bezier(.16,.84,.44,1) forwards;
+  }
+  @keyframes pFly {
+    0% { opacity: 1; transform: translate(0, 0) scale(1); }
+    100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.25) rotate(var(--rot)); }
+  }
+  .splash {
+    position: fixed; inset: 0; z-index: 400;
+    background: var(--bg);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+    transition: opacity .65s ease, visibility .65s ease;
+  }
+  .splash.hide { opacity: 0; visibility: hidden; pointer-events: none; }
+  .splash-title {
+    font-size: 28px; font-weight: 900; letter-spacing: 0.14em; color: #f4f4f5; margin: 0;
+  }
+  .splash-sub {
+    font-size: 12px; letter-spacing: 0.08em; color: #71717a; margin: -8px 0 0;
+  }
+  .resume-btn {
+    width: 100%; min-height: 54px; border-radius: 16px; padding: 10px 18px;
+    border: 1.5px solid rgba(244,244,245,0.45); background: rgba(244,244,245,0.08);
+    color: #f4f4f5; text-align: left; cursor: pointer;
+    display: none; align-items: center; justify-content: space-between;
+  }
+  .resume-btn.show { display: flex; }
+  .resume-btn:active { transform: scale(0.98); }
+  .stage-grid {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px;
+    max-height: 290px; overflow-y: auto; padding: 4px 2px; margin: 12px 0 16px;
+  }
+  .stage-cell {
+    min-height: 44px; border-radius: 10px;
+    border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.06);
+    color: #f4f4f5; font-size: 13px; font-weight: 800; cursor: pointer;
+  }
+  .stage-cell.cleared {
+    background: rgba(110,148,136,0.28); border-color: rgba(110,148,136,0.6); color: #e4e4e7;
+  }
+  .stage-cell.current {
+    background: #f4f4f5; color: #0f1014; border-color: #f4f4f5;
+  }
+  .stage-cell.locked {
+    background: rgba(255,255,255,0.02); color: #52525b; border-color: rgba(255,255,255,0.05);
+    cursor: not-allowed;
+  }
+  .daily-badge {
+    display: inline-block; font-size: 11px; font-weight: 800; padding: 3px 10px; border-radius: 99px;
+    background: rgba(244,244,245,0.12); color: #f4f4f5; margin-bottom: 10px;
+  }
+  .overlay {
+    position: fixed; inset: 0; background: rgba(15,23,42,0.82); backdrop-filter: blur(6px);
+    display: flex; align-items: center; justify-content: center; z-index: 200; padding: 24px;
+    opacity: 0; visibility: hidden; pointer-events: none;
+    transition: opacity .42s ease, visibility .42s ease;
+  }
+  .overlay.show { opacity: 1; visibility: visible; pointer-events: auto; }
+  .modal {
+    width: 100%; max-width: 320px; background: var(--panel); border-radius: 22px;
+    border: 1px solid rgba(255,255,255,0.12); padding: 24px 20px; text-align: center;
+    box-shadow: 0 24px 48px rgba(0,0,0,0.55);
+    transform: scale(0.95) translateY(8px);
+    transition: transform .42s cubic-bezier(.16,.84,.44,1);
+  }
+  .overlay.show .modal { transform: scale(1) translateY(0); }
+  .modal h2 { font-family: Pretendard, sans-serif; font-weight: 900; font-size: 24px; letter-spacing: -0.02em; margin: 0 0 8px; }
+  .modal .sub { color: var(--muted); font-size: 14px; margin: 0 0 18px; }
+  .final-score { font-size: 42px; font-weight: 900; color: #f4f4f5; margin: 4px 0 4px; font-variant-numeric: tabular-nums; }
+  .final-best { font-size: 13px; color: var(--muted); margin: 0 0 20px; }
+  .btn-play {
+    width: 100%; min-height: 50px; border: 1px solid rgba(255,255,255,0.16); border-radius: 14px;
+    background: #f4f4f5; color: #0c0c0e;
+    font-family: Pretendard, sans-serif; font-weight: 800; font-size: 16px; cursor: pointer;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.4);
+  }
+  .btn-play:active { transform: scale(0.97); }
+
+  .rank-list {
+    display: flex; flex-direction: column; gap: 8px; margin: 14px 0 18px;
+  }
+  .rank-row {
+    display: flex; align-items: center; justify-content: space-between;
+    background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 12px; padding: 10px 14px; font-variant-numeric: tabular-nums;
+  }
+  .rank-row.top1 {
+    background: rgba(244,244,245,0.1); border-color: rgba(244,244,245,0.32);
+  }
+  .rank-left { display: flex; align-items: center; gap: 10px; }
+  .rank-num { font-weight: 900; font-size: 14px; width: 28px; text-align: left; color: #a1a1aa; }
+  .rank-row.top1 .rank-num { color: #f4f4f5; }
+  .rank-date { font-size: 12px; color: #71717a; }
+  .rank-score { font-weight: 800; font-size: 16px; color: #f4f4f5; }
+
+  .set-row {
+    display: flex; align-items: center; justify-content: space-between;
+    background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 12px; padding: 12px 14px; margin-bottom: 10px;
+  }
+  .set-row span { font-size: 14px; font-weight: 600; color: #e4e4e7; }
+  .toggle-btn {
+    min-width: 68px; min-height: 34px; border-radius: 10px;
+    border: 1px solid rgba(255,255,255,0.18); background: #27272a; color: #a1a1aa;
+    font-size: 13px; font-weight: 700; cursor: pointer;
+  }
+  .toggle-btn.on { background: #f4f4f5; color: #0f1014; border-color: #f4f4f5; }
+  .set-btn {
+    width: 100%; min-height: 44px; border-radius: 12px; margin-top: 8px;
+    border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.06);
+    color: #f4f4f5; font-size: 14px; font-weight: 700; cursor: pointer;
+  }
+  .shop-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.09);
+    border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; text-align: left;
+  }
+  .shop-info { display: flex; flex-direction: column; gap: 2px; }
+  .shop-name { font-size: 14px; font-weight: 800; color: #f4f4f5; }
+  .shop-desc { font-size: 11px; color: #a1a1aa; }
+  .shop-buy {
+    min-width: 74px; min-height: 36px; border-radius: 10px; padding: 0 10px;
+    border: 1px solid rgba(255,255,255,0.18); background: #f4f4f5; color: #0f1014;
+    font-size: 12px; font-weight: 800; cursor: pointer; flex-shrink: 0;
+  }
+  .shop-buy.alt {
+    background: rgba(255,255,255,0.08); color: #f4f4f5;
+  }
+  .shop-buy:active { transform: scale(0.96); }
+  .shop-note { font-size: 11px; color: #71717a; margin: 4px 0 0; line-height: 1.45; }
+  .set-btn.danger { color: #fda4af; border-color: rgba(244,63,94,0.3); background: rgba(244,63,94,0.08); }
+  .confirm-row { display: none; gap: 8px; margin-top: 8px; }
+  .confirm-row.show { display: grid; grid-template-columns: 1fr 1fr; }
+  .exit-note { font-size: 12px; color: var(--muted); margin: 8px 0 0; display: none; }
+</style>
+</head>
+<body>
+<div class="splash" id="splash" aria-hidden="true">
+  <div class="lobby-mark">
+    <span style="background:#a1a1aa"></span>
+    <span style="background:#7a8899"></span>
+    <span style="background:#6e9488"></span>
+    <span style="background:#a67482"></span>
+  </div>
+  <h1 class="splash-title">BLOCK GRID</h1>
+  <p class="splash-sub">7×7 BLOCK PUZZLE</p>
+</div>
+
+<div class="lobby" id="lobby">
+  <div class="lobby-mark" aria-hidden="true">
+    <span style="background:#a1a1aa"></span>
+    <span style="background:#7a8899"></span>
+    <span style="background:#6e9488"></span>
+    <span style="background:#a67482"></span>
+  </div>
+  <div class="lobby-title">
+    <h1 style="letter-spacing:0.06em">Block Grid</h1>
+    <p id="lobbySubtitle">모드를 선택해 주세요</p>
+  </div>
+  <div class="mode-stack">
+    <button type="button" class="resume-btn" id="resumeBtn">
+      <span id="resumeLabel" style="font-size:15px; font-weight:800">이어하기</span>
+      <span id="resumeMeta" style="font-size:12px; color:#a1a1aa"></span>
+    </button>
+    <button type="button" class="mode-btn primary" id="startCasualBtn">
+      <span class="m-title" id="casualTitle">캐주얼 모드</span>
+      <span class="m-desc" id="casualDesc">시간 제한 없이 여유롭게 최고 점수 도전</span>
+    </button>
+    <button type="button" class="mode-btn" id="startSurvivalBtn">
+      <span class="m-title" id="survivalTitle">서바이벌 모드</span>
+      <span class="m-desc" id="survivalDesc">60초 제한 · 줄을 지울 때마다 +5초 보너스</span>
+    </button>
+    <button type="button" class="mode-btn" id="startChallengeBtn">
+      <span class="m-title"><span id="challengeTitle">도전 모드</span> <span id="challengeBadge" style="font-size:12px; opacity:0.65; font-weight:700">S1/50</span></span>
+      <span class="m-desc" id="challengeDesc">랜덤 블록 배치 · 1~50 스테이지 정복</span>
+    </button>
+  </div>
+  <div class="lobby-sub-actions">
+    <button type="button" class="lobby-sub-btn" id="lobbyRankBtn">🏆 순위표</button>
+    <button type="button" class="lobby-sub-btn" id="lobbySettingsBtn">⚙ 설정</button>
+  </div>
+</div>
+
+<div class="app">
+  <div class="topbar">
+    <div class="scores">
+      <button type="button" class="icon-btn" id="homeBtn" aria-label="로비로">←</button>
+      <div class="score-box">
+        <p class="score-k" id="scoreLabel">점수</p>
+        <p class="score-v" id="scoreVal">0</p>
+      </div>
+      <div class="score-box best">
+        <p class="score-k" id="bestLabel">최고</p>
+        <p class="score-v" id="bestVal">0</p>
+      </div>
+    </div>
+    <div class="scores">
+      <div class="timer-pill" id="timerPill">60s</div>
+      <button type="button" class="icon-btn" id="rankBtn" aria-label="순위표">🏆</button>
+      <button type="button" class="icon-btn" id="settingsBtn" aria-label="설정">⚙</button>
+    </div>
+  </div>
+
+  <div class="combo-bar" id="comboBar"></div>
+
+  <div class="board-wrap" id="boardWrap">
+    <div class="board" id="board"></div>
+  </div>
+
+  <div class="item-bar">
+    <button type="button" class="item-btn" id="itemRotateBtn"><span id="rotLabel">↻ 블록 회전 (90°)</span> <span class="cnt" id="rotCnt">5</span></button>
+  </div>
+
+  <div class="tray" id="tray">
+    <div class="slot" data-slot="0"></div>
+    <div class="slot" data-slot="1"></div>
+    <div class="slot" data-slot="2"></div>
+    <div class="hold-slot" id="holdSlot" data-slot="hold" aria-label="블록 보관 칸">
+      <span class="hold-label">HOLD</span>
+      <span class="hold-empty">킵</span>
+    </div>
+  </div>
+
+  <!-- AdMob 하단 배너 예약 영역 (출시 시 실제 배너 연동) -->
+  <div class="ad-banner-slot" id="adBannerSlot" aria-label="광고 영역">
+    <span class="ad-badge">AD</span>
+    <span>배너 광고 영역 (AdMob 연동 예정)</span>
+  </div>
+</div>
+
+<div class="drag-layer" id="dragLayer"></div>
+
+<div class="overlay" id="rankModal">
+  <div class="modal">
+    <h2>순위표 (TOP 5)</h2>
+    <p class="sub">모드별 최고 점수 1위~5위</p>
+    <div class="rank-tabs">
+      <button type="button" class="rank-tab active" data-rank-mode="casual">캐주얼</button>
+      <button type="button" class="rank-tab" data-rank-mode="survival">서바이벌</button>
+    </div>
+    <div class="rank-list" id="rankList"></div>
+    <button type="button" class="btn-play" id="closeRankBtn">닫기</button>
+  </div>
+</div>
+
+<div class="overlay" id="settingsModal">
+  <div class="modal">
+    <h2>설정</h2>
+    <p class="sub">게임 환경 및 기록 관리</p>
+    <div class="set-row">
+      <span id="langLabel">언어 / Language</span>
+      <button type="button" class="toggle-btn on" id="langToggleBtn">한국어</button>
+    </div>
+    <div class="set-row">
+      <span id="bgmLabel">배경음악 (BGM)</span>
+      <button type="button" class="toggle-btn" id="bgmToggleBtn">ON</button>
+    </div>
+    <div class="set-row">
+      <span id="soundLabel">효과음</span>
+      <button type="button" class="toggle-btn" id="soundToggleBtn">ON</button>
+    </div>
+    <div class="set-row">
+      <span id="vibLabel">진동 (햅틱)</span>
+      <button type="button" class="toggle-btn" id="vibToggleBtn">ON</button>
+    </div>
+    <button type="button" class="set-btn" id="settingsRestartBtn">새 게임 시작</button>
+    <button type="button" class="set-btn" id="openShopBtn">상점 (광고 제거 · 아이템)</button>
+    <button type="button" class="set-btn" id="exitGameBtn">종료하기</button>
+    <p class="exit-note" id="exitGameNote">상단 닫기(←) 또는 뒤로 가기 버튼으로 종료해 주세요.</p>
+    <button type="button" class="btn-play" id="closeSettingsBtn" style="margin-top:14px">닫기</button>
+  </div>
+</div>
+
+<div class="overlay" id="shopModal">
+  <div class="modal">
+    <h2>상점</h2>
+    <p class="sub">아이템 충전 및 편의 옵션</p>
+    <div class="shop-item">
+      <div class="shop-info">
+        <span class="shop-name">광고 제거 패스</span>
+        <span class="shop-desc">배너 · 전면 광고 영구 제거</span>
+      </div>
+      <button type="button" class="shop-buy" id="buyNoAdsBtn">₩2,900</button>
+    </div>
+    <div class="shop-item">
+      <div class="shop-info">
+        <span class="shop-name">블록 회전 +20회</span>
+        <span class="shop-desc">즉시 20회 충전 (인앱결제 예정)</span>
+      </div>
+      <button type="button" class="shop-buy" id="buyRot10Btn">₩1,100</button>
+    </div>
+    <div class="shop-item">
+      <div class="shop-info">
+        <span class="shop-name">무료 회전 +3회</span>
+        <span class="shop-desc">짧은 광고 시청 후 즉시 충전</span>
+      </div>
+      <button type="button" class="shop-buy alt" id="freeRotAdBtn">▶ 광고 보기</button>
+    </div>
+    <p class="shop-note" id="shopStatusNote">※ 실제 결제는 플레이스토어 출시 시 Google Play 결제로 연동됩니다.</p>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:14px">
+      <button type="button" class="set-btn" id="backToSettingsBtn" style="margin-top:0; min-height:50px">← 뒤로 가기</button>
+      <button type="button" class="btn-play" id="closeShopBtn">닫기</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="stageSelectModal">
+  <div class="modal" style="max-width:340px">
+    <h2>도전 모드 (S1~S50)</h2>
+    <p class="sub" id="stageSelectSub">플레이할 스테이지를 선택하세요</p>
+    <div class="stage-grid" id="stageGrid"></div>
+    <button type="button" class="btn-play" id="closeStageSelectBtn">닫기</button>
+  </div>
+</div>
+
+<div class="overlay" id="dailyModal">
+  <div class="modal">
+    <span class="daily-badge">DAILY REWARD</span>
+    <h2>오늘의 출석 보상</h2>
+    <p class="sub">매일 첫 접속 보상으로<br><strong>블록 회전 +1회</strong>를 드립니다.</p>
+    <div class="final-score" style="font-size:32px">↻ +1</div>
+    <button type="button" class="btn-play" id="claimDailyBtn" style="margin-top:14px">보상 받기</button>
+  </div>
+</div>
+
+<div class="overlay" id="confirmRestartModal">
+  <div class="modal">
+    <h2>새 게임을 시작할까요?</h2>
+    <p class="sub">현재 진행 중인 판은 초기화되며,<br>현재 점수는 순위표에 자동 저장됩니다.</p>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:14px">
+      <button type="button" class="set-btn" id="cancelRestartBtn" style="margin-top:0; min-height:48px">취소</button>
+      <button type="button" class="btn-play" id="confirmRestartBtn" style="min-height:48px; font-size:15px">새로 시작</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="stageClearModal">
+  <div class="modal">
+    <h2 id="stageClearTitle">STAGE 1 클리어!</h2>
+    <p class="sub" id="stageClearSub">목표 줄을 모두 지웠어요.</p>
+    <div class="final-score" id="stageClearScore">0</div>
+    <div class="final-best" id="stageClearMeta">다음 스테이지로 도전할까요?</div>
+    <button type="button" class="btn-play" id="nextStageBtn">다음 스테이지</button>
+    <button type="button" class="set-btn" id="stageLobbyBtn">로비로 나가기</button>
+  </div>
+</div>
+
+<div class="overlay" id="gameOverModal">
+  <div class="modal">
+    <h2>게임 오버!</h2>
+    <p class="sub">더 이상 놓을 자리가 없어요.</p>
+    <div class="final-score" id="finalScore">0</div>
+    <div class="final-best" id="finalBest">최고 점수 0</div>
+    <button type="button" class="btn-revive" id="reviveBtn">▶ 광고 보고 이어하기 (1회)</button>
+    <button type="button" class="btn-play" id="retryBtn">다시 도전하기</button>
+  </div>
+</div>
+
+<script>
+const SIZE = 7;
+const COLORS = [
+  "#a1a1aa", // silver zinc
+  "#7a8899", // cool steel
+  "#6e9488", // ash sage
+  "#a67482", // muted rose
+  "#66809e", // slate blue
+  "#a8987e", // warm sand
+  "#8e7fa8"  // dusty lavender
+];
+
+const SHAPES = [
+  [[1]],
+  [[1,1]], [[1],[1]],
+  [[1,1,1]], [[1],[1],[1]],
+  [[1,1,1,1]], [[1],[1],[1],[1]],
+  [[1,1],[1,1]],
+  [[1,1,1],[1,1,1],[1,1,1]],
+  [[1,1,1],[1,1,1]], [[1,1],[1,1],[1,1]],
+  [[1,0],[1,1]], [[0,1],[1,1]], [[1,1],[1,0]], [[1,1],[0,1]],
+  [[1,0,0],[1,0,0],[1,1,1]], [[0,0,1],[0,0,1],[1,1,1]],
+  [[1,1,1],[1,0,0],[1,0,0]], [[1,1,1],[0,0,1],[0,0,1]],
+  [[1,1,1],[0,1,0]], [[0,1,0],[1,1,1]], [[1,0],[1,1],[1,0]], [[0,1],[1,1],[0,1]],
+  [[1,1,0],[0,1,1]], [[0,1,1],[1,1,0]], [[1,0],[1,1],[0,1]], [[0,1],[1,1],[1,0]]
+];
+
+let board = [];
+let hand = [null, null, null];
+let holdPiece = null;
+let score = 0;
+let gameMode = "casual"; // "casual" | "survival" | "challenge"
+let challengeStage = 1;
+let challengeGoalLines = 2;
+let challengeClearedLines = 0;
+let maxChallengeStage = Number(localStorage.getItem("grid7_challenge_max") || 1);
+let rankViewMode = "casual";
+let timeLeft = 60;
+let timerId = null;
+let bestMap = { casual: Number(localStorage.getItem("blockpang_best") || 0), survival: 0, challenge: 0 };
+try {
+  const savedBest = JSON.parse(localStorage.getItem("blockpang_best_map") || "null");
+  if (savedBest && typeof savedBest === "object") {
+    bestMap.casual = Math.max(bestMap.casual, Number(savedBest.casual || 0));
+    bestMap.survival = Number(savedBest.survival || 0);
+    bestMap.challenge = Number(savedBest.challenge || 0);
+  }
+} catch (e) {}
+let best = bestMap.casual;
+let combo = 0;
+let soundOn = localStorage.getItem("blockpang_sound") !== "off";
+let bgmOn = localStorage.getItem("grid7_bgm") !== "off";
+let vibOn = localStorage.getItem("grid7_vibrate") !== "off";
+let reviveUsed = false;
+let rotateLeft = 5;
+let bonusRotate = Number(localStorage.getItem("grid7_bonus_rot") || 0);
+let activeItem = null; // null | "rotate"
+let bgmCasual = new Audio("bgm-casual.mp3");
+let bgmIntense = new Audio("bgm-intense.mp3");
+[bgmCasual, bgmIntense].forEach(a => { a.loop = true; a.volume = 0.34; a.preload = "auto"; });
+let currentBgm = null;
+
+function stopAllBgm() {
+  [bgmCasual, bgmIntense].forEach(a => { try { a.pause(); } catch (e) {} });
+  currentBgm = null;
+}
+
+function updateBgmForMode() {
+  if (!bgmOn) { stopAllBgm(); return; }
+  const target = (gameMode === "casual") ? bgmCasual : bgmIntense;
+  const other = (target === bgmCasual) ? bgmIntense : bgmCasual;
+  try { other.pause(); } catch (e) {}
+  currentBgm = target;
+  target.play().catch(() => {});
+}
+let gamesPlayed = Number(localStorage.getItem("blockpang_games") || 0);
+let audioCtx = null;
+let ranksMap = { casual: [], survival: [] };
+try {
+  const oldR = JSON.parse(localStorage.getItem("blockpang_ranks") || "[]");
+  if (Array.isArray(oldR)) ranksMap.casual = oldR;
+  const savedR = JSON.parse(localStorage.getItem("blockpang_ranks_map") || "null");
+  if (savedR && typeof savedR === "object") {
+    if (Array.isArray(savedR.casual)) ranksMap.casual = savedR.casual;
+    if (Array.isArray(savedR.survival)) ranksMap.survival = savedR.survival;
+  }
+} catch (e) {}
+
+let dragState = null; // { slot, piece, cellPx, anchorR, anchorC, targetR, targetC }
+
+const boardEl = document.getElementById("board");
+const boardWrap = document.getElementById("boardWrap");
+const dragLayer = document.getElementById("dragLayer");
+const scoreVal = document.getElementById("scoreVal");
+const bestVal = document.getElementById("bestVal");
+const comboBar = document.getElementById("comboBar");
+const gameOverModal = document.getElementById("gameOverModal");
+const rankModal = document.getElementById("rankModal");
+const settingsModal = document.getElementById("settingsModal");
+const shopModal = document.getElementById("shopModal");
+const lobbyEl = document.getElementById("lobby");
+const timerPill = document.getElementById("timerPill");
+
+function saveScoreToRanks(s, m = gameMode) {
+  if (!s || s <= 0) return;
+  const now = new Date();
+  const d = `${String(now.getMonth() + 1).padStart(2, "0")}.${String(now.getDate()).padStart(2, "0")}`;
+  const arr = ranksMap[m] || [];
+  arr.push({ score: s, date: d });
+  arr.sort((a, b) => b.score - a.score);
+  ranksMap[m] = arr.slice(0, 5);
+  localStorage.setItem("blockpang_ranks_map", JSON.stringify(ranksMap));
+  if (ranksMap[m][0] && ranksMap[m][0].score > bestMap[m]) {
+    bestMap[m] = ranksMap[m][0].score;
+    localStorage.setItem("blockpang_best_map", JSON.stringify(bestMap));
+  }
+  best = bestMap[gameMode];
+}
+
+function renderRanks(m = rankViewMode) {
+  rankViewMode = m;
+  document.querySelectorAll(".rank-tab").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.rankMode === m);
+  });
+  const arr = ranksMap[m] || [];
+  const list = document.getElementById("rankList");
+  list.innerHTML = "";
+  for (let i = 0; i < 5; i++) {
+    const item = arr[i];
+    const row = document.createElement("div");
+    row.className = "rank-row" + (i === 0 ? " top1" : "");
+    row.innerHTML = `
+      <div class="rank-left">
+        <span class="rank-num">${i + 1}위</span>
+        <span class="rank-date">${item ? item.date : ""}</span>
+      </div>
+      <span class="rank-score">${item ? item.score.toLocaleString("ko-KR") + "점" : "—"}</span>
+    `;
+    list.appendChild(row);
+  }
+}
+
+function stopTimer() {
+  if (timerId) { clearInterval(timerId); timerId = null; }
+}
+
+const SAVE_KEY = "grid7_save_v1";
+
+function vibrate(pattern) {
+  if (!vibOn) return;
+  try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) {}
+}
+
+function saveGameState() {
+  try {
+    const data = { board, hand, holdPiece, score, gameMode, timeLeft, combo, reviveUsed, challengeStage, challengeGoalLines, challengeClearedLines, rotateLeft };
+    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+  } catch (e) {}
+}
+
+function rotateMatrixCW(mat) {
+  const rows = mat.length, cols = mat[0].length;
+  const out = Array.from({ length: cols }, () => Array(rows).fill(0));
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      out[c][rows - 1 - r] = mat[r][c];
+    }
+  }
+  return out;
+}
+
+function syncItemUI() {
+  document.getElementById("rotCnt").textContent = rotateLeft > 0 ? rotateLeft : "+AD";
+  document.getElementById("itemRotateBtn").classList.toggle("active", activeItem === "rotate");
+  document.getElementById("tray").classList.toggle("item-mode", activeItem !== null);
+}
+
+function applyItemToSlot(slotKey) {
+  const isHold = slotKey === "hold";
+  const p = isHold ? holdPiece : hand[slotKey];
+  if (!p || !activeItem) return false;
+  if (activeItem === "rotate") {
+    if (rotateLeft <= 0) return false;
+    p.shape = rotateMatrixCW(p.shape);
+    rotateLeft--;
+    showFloat("↻ 회전!");
+  }
+  activeItem = null;
+  vibrate(16);
+  playTone(580, 0.09, "triangle", 0.08);
+  syncItemUI();
+  renderTray();
+  saveGameState();
+  return true;
+}
+
+function clearSavedGame() {
+  localStorage.removeItem(SAVE_KEY);
+  refreshResumeBtn();
+}
+
+function loadSavedGame() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw);
+    if (!d || !Array.isArray(d.board) || d.board.length !== SIZE) return null;
+    return d;
+  } catch (e) { return null; }
+}
+
+function refreshResumeBtn() {
+  const btn = document.getElementById("resumeBtn");
+  const meta = document.getElementById("resumeMeta");
+  const s = loadSavedGame();
+  if (s && s.score >= 0) {
+    btn.classList.add("show");
+    const mName = s.gameMode === "survival" ? `서바이벌 · ${s.timeLeft}s` : (s.gameMode === "challenge" ? `도전 S${s.challengeStage || 1}` : "캐주얼");
+    meta.textContent = `${mName} · ${Number(s.score).toLocaleString("ko-KR")}점`;
+  } else {
+    btn.classList.remove("show");
+  }
+}
+
+const MAX_CHALLENGE_STAGES = 50;
+
+function refreshChallengeBadge() {
+  const b = document.getElementById("challengeBadge");
+  if (!b) return;
+  b.textContent = maxChallengeStage > MAX_CHALLENGE_STAGES ? "ALL CLEAR" : `S${maxChallengeStage}/${MAX_CHALLENGE_STAGES}`;
+}
+
+function renderStageSelectGrid() {
+  const grid = document.getElementById("stageGrid");
+  grid.innerHTML = "";
+  const unlocked = Math.min(maxChallengeStage, MAX_CHALLENGE_STAGES);
+  document.getElementById("stageSelectSub").textContent = `해금 완료: S1 ~ S${unlocked} (총 ${MAX_CHALLENGE_STAGES}단계)`;
+  for (let s = 1; s <= MAX_CHALLENGE_STAGES; s++) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "stage-cell";
+    if (s > unlocked) {
+      btn.classList.add("locked");
+      btn.textContent = "🔒";
+      btn.disabled = true;
+    } else {
+      if (s < maxChallengeStage) btn.classList.add("cleared");
+      if (s === unlocked) btn.classList.add("current");
+      btn.textContent = `S${s}`;
+      btn.addEventListener("click", () => {
+        document.getElementById("stageSelectModal").classList.remove("show");
+        startNewGame("challenge", s);
+      });
+    }
+    grid.appendChild(btn);
+  }
+}
+
+function checkDailyReward() {
+  const today = new Date().toISOString().slice(0, 10);
+  if (localStorage.getItem("grid7_daily_date") !== today) {
+    setTimeout(() => {
+      document.getElementById("dailyModal").classList.add("show");
+    }, 1150);
+  }
+}
+
+function getStageConfig(stage) {
+  // 1~50단계 점진적 밸런스: 블록 수 1~4개, 목표 줄 2~10줄
+  if (stage <= 10) return { blocks: 1 + (stage % 2), goalLines: 2 + Math.floor((stage - 1) / 4) };
+  if (stage <= 25) return { blocks: 2 + (stage % 2), goalLines: 4 + Math.floor((stage - 11) / 6) };
+  if (stage <= 40) return { blocks: 3, goalLines: 6 + Math.floor((stage - 26) / 6) };
+  return { blocks: 3 + (stage % 2), goalLines: 8 + Math.floor((stage - 41) / 5) };
+}
+
+function seedChallengeBlocks(stage) {
+  const cfg = getStageConfig(stage);
+  const count = cfg.blocks;
+  for (let i = 0; i < count; i++) {
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const p = randomPiece();
+      if (p.shape.length * p.shape[0].length >= 9) continue;
+      const r0 = Math.floor(Math.random() * SIZE);
+      const c0 = Math.floor(Math.random() * SIZE);
+      if (canPlace(p.shape, r0, c0)) {
+        for (let r = 0; r < p.shape.length; r++) {
+          for (let c = 0; c < p.shape[0].length; c++) {
+            if (p.shape[r][c]) board[r0 + r][c0 + c] = p.color;
+          }
+        }
+        break;
+      }
+    }
+  }
+  challengeGoalLines = cfg.goalLines;
+  challengeClearedLines = 0;
+}
+
+function spawnParticles(r, c, color) {
+  const cell = getCellEl(r, c);
+  const wRect = boardWrap.getBoundingClientRect();
+  const cRect = cell.getBoundingClientRect();
+  const cx = cRect.left - wRect.left + cRect.width / 2;
+  const cy = cRect.top - wRect.top + cRect.height / 2;
+  for (let i = 0; i < 4; i++) {
+    const p = document.createElement("div");
+    p.className = "particle";
+    p.style.left = `${cx - 3.5}px`;
+    p.style.top = `${cy - 3.5}px`;
+    p.style.background = color || "#e4e4e7";
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 22 + Math.random() * 34;
+    p.style.setProperty("--dx", `${Math.cos(angle) * dist}px`);
+    p.style.setProperty("--dy", `${Math.sin(angle) * dist}px`);
+    p.style.setProperty("--rot", `${(Math.random() - 0.5) * 180}deg`);
+    boardWrap.appendChild(p);
+    setTimeout(() => p.remove(), 820);
+  }
+}
+
+function updateTimerUI() {
+  if (gameMode === "survival") {
+    timerPill.classList.add("show");
+    timerPill.textContent = `${timeLeft}s`;
+    const isLow = timeLeft <= 10;
+    timerPill.classList.toggle("low", isLow);
+    boardWrap.classList.toggle("danger-pulse", isLow && lobbyEl.classList.contains("hide") && !gameOverModal.classList.contains("show"));
+    return;
+  }
+  if (gameMode === "challenge") {
+    timerPill.classList.add("show");
+    timerPill.classList.remove("low");
+    boardWrap.classList.remove("danger-pulse");
+    timerPill.textContent = `S${challengeStage} · ${challengeClearedLines}/${challengeGoalLines}`;
+    return;
+  }
+  timerPill.classList.remove("show", "low");
+  boardWrap.classList.remove("danger-pulse");
+}
+
+function startTimer() {
+  stopTimer();
+  if (gameMode !== "survival") { updateTimerUI(); return; }
+  updateTimerUI();
+  timerId = setInterval(() => {
+    if (gameOverModal.classList.contains("show") || !lobbyEl.classList.contains("hide") || rankModal.classList.contains("show") || settingsModal.classList.contains("show")) return;
+    timeLeft = Math.max(0, timeLeft - 1);
+    updateTimerUI();
+    if (timeLeft > 0 && timeLeft <= 5) playTone(680, 0.05, "sine", 0.04);
+    if (timeLeft <= 0) {
+      stopTimer();
+      triggerGameOver("시간 종료!");
+    } else {
+      saveGameState();
+    }
+  }, 1000);
+}
+
+function playTone(freq, dur, type = "sine", vol = 0.08) {
+  if (!soundOn || !window.AudioContext) return;
+  try {
+    if (!audioCtx) audioCtx = new AudioContext();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(); osc.stop(audioCtx.currentTime + dur);
+  } catch (e) {}
+}
+
+function playClearSound(lines, curCombo) {
+  const base = 360 + Math.min(curCombo, 8) * 55;
+  for (let i = 0; i < Math.min(lines + 1, 4); i++) {
+    setTimeout(() => playTone(base + i * 110, 0.14, "triangle", 0.1), i * 55);
+  }
+}
+
+function initBoardDom() {
+  boardEl.innerHTML = "";
+  for (let r = 0; r < SIZE; r++) {
+    for (let c = 0; c < SIZE; c++) {
+      const div = document.createElement("div");
+      div.className = "cell";
+      div.dataset.r = r;
+      div.dataset.c = c;
+      boardEl.appendChild(div);
+    }
+  }
+}
+
+function getCellEl(r, c) {
+  return boardEl.children[r * SIZE + c];
+}
+
+function renderBoard() {
+  for (let r = 0; r < SIZE; r++) {
+    for (let c = 0; c < SIZE; c++) {
+      const el = getCellEl(r, c);
+      const col = board[r][c];
+      el.classList.remove("ghost-ok", "preview-clear", "pop");
+      if (col) {
+        el.classList.add("filled");
+        el.style.background = col;
+      } else {
+        el.classList.remove("filled");
+        el.style.background = "";
+      }
+    }
+  }
+}
+
+function canPlace(shape, r0, c0) {
+  for (let r = 0; r < shape.length; r++) {
+    for (let c = 0; c < shape[0].length; c++) {
+      if (!shape[r][c]) continue;
+      const nr = r0 + r, nc = c0 + c;
+      if (nr < 0 || nr >= SIZE || nc < 0 || nc >= SIZE) return false;
+      if (board[nr][nc]) return false;
+    }
+  }
+  return true;
+}
+
+function pieceFitsAnywhere(piece) {
+  if (!piece) return false;
+  for (let r = 0; r < SIZE; r++) {
+    for (let c = 0; c < SIZE; c++) {
+      if (canPlace(piece.shape, r, c)) return true;
+    }
+  }
+  return false;
+}
+
+function randomPiece() {
+  const shape = SHAPES[Math.floor(Math.random() * SHAPES.length)];
+  const color = COLORS[Math.floor(Math.random() * COLORS.length)];
+  return { shape, color };
+}
+
+function dealHand() {
+  let picks = [randomPiece(), randomPiece(), randomPiece()];
+  // 최소 1개는 현재 보드에 배치 가능하도록 보장
+  let tries = 0;
+  while (!picks.some(pieceFitsAnywhere) && tries < 25) {
+    picks[0] = { shape: [[1],[1]], color: COLORS[Math.floor(Math.random() * COLORS.length)] };
+    if (!pieceFitsAnywhere(picks[0])) {
+      picks[0] = { shape: [[1]], color: COLORS[Math.floor(Math.random() * COLORS.length)] };
+    }
+    tries++;
+  }
+  hand = picks;
+  renderTray();
+}
+
+function renderPieceMini(p, maxSize) {
+  const rows = p.shape.length, cols = p.shape[0].length;
+  const grid = document.createElement("div");
+  grid.className = "mini-grid";
+  grid.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+  const px = Math.max(10, Math.min(18, Math.floor(maxSize / Math.max(rows, cols))));
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const mc = document.createElement("div");
+      mc.className = p.shape[r][c] ? "mini-cell" : "mini-cell blank";
+      mc.style.width = `${px}px`;
+      mc.style.height = `${px}px`;
+      if (p.shape[r][c]) mc.style.background = p.color;
+      grid.appendChild(mc);
+    }
+  }
+  return grid;
+}
+
+function renderTray() {
+  for (let i = 0; i < 3; i++) {
+    const slot = document.querySelector(`.slot[data-slot="${i}"]`);
+    slot.innerHTML = "";
+    slot.classList.remove("empty", "dragging", "blocked");
+    const p = hand[i];
+    if (!p) { slot.classList.add("empty"); continue; }
+    if (!pieceFitsAnywhere(p)) slot.classList.add("blocked");
+    slot.appendChild(renderPieceMini(p, 64));
+  }
+  const holdEl = document.getElementById("holdSlot");
+  holdEl.innerHTML = `<span class="hold-label">HOLD</span>`;
+  holdEl.classList.remove("dragging", "blocked", "drag-over");
+  if (!holdPiece) {
+    const emp = document.createElement("span");
+    emp.className = "hold-empty";
+    emp.textContent = "킵";
+    holdEl.appendChild(emp);
+  } else {
+    if (!pieceFitsAnywhere(holdPiece)) holdEl.classList.add("blocked");
+    const wrap = document.createElement("div");
+    wrap.style.marginTop = "12px";
+    wrap.appendChild(renderPieceMini(holdPiece, 50));
+    holdEl.appendChild(wrap);
+  }
+}
+
+function findFullLines(tempShape, r0, c0) {
+  const rowsToClear = [];
+  const colsToClear = [];
+  const isFilled = (r, c) => {
+    if (board[r][c]) return true;
+    if (tempShape) {
+      const tr = r - r0, tc = c - c0;
+      if (tr >= 0 && tr < tempShape.length && tc >= 0 && tc < tempShape[0].length && tempShape[tr][tc]) return true;
+    }
+    return false;
+  };
+  for (let r = 0; r < SIZE; r++) {
+    let full = true;
+    for (let c = 0; c < SIZE; c++) { if (!isFilled(r, c)) { full = false; break; } }
+    if (full) rowsToClear.push(r);
+  }
+  for (let c = 0; c < SIZE; c++) {
+    let full = true;
+    for (let r = 0; r < SIZE; r++) { if (!isFilled(r, c)) { full = false; break; } }
+    if (full) colsToClear.push(c);
+  }
+  return { rowsToClear, colsToClear };
+}
+
+function clearPreview() {
+  for (let r = 0; r < SIZE; r++) {
+    for (let c = 0; c < SIZE; c++) {
+      getCellEl(r, c).classList.remove("ghost-ok", "preview-clear");
+    }
+  }
+}
+
+function updateScores() {
+  scoreVal.textContent = score.toLocaleString("ko-KR");
+  if (score > bestMap[gameMode]) {
+    bestMap[gameMode] = score;
+    localStorage.setItem("blockpang_best_map", JSON.stringify(bestMap));
+  }
+  best = bestMap[gameMode];
+  bestVal.textContent = best.toLocaleString("ko-KR");
+}
+
+function showFloat(text) {
+  const el = document.createElement("div");
+  el.className = "float-score";
+  el.textContent = text;
+  boardWrap.appendChild(el);
+  setTimeout(() => el.remove(), 1100);
+}
+
+function showCombo(c) {
+  if (c >= 2) {
+    comboBar.textContent = `${c} 콤보!!`;
+    comboBar.classList.add("show");
+  } else {
+    comboBar.classList.remove("show");
+  }
+}
+
+function triggerGameOver(reasonText) {
+  stopTimer();
+  boardWrap.classList.remove("danger-pulse");
+  vibrate([40, 30, 60]);
+  saveScoreToRanks(score, gameMode);
+  clearSavedGame();
+  updateScores();
+  document.getElementById("finalScore").textContent = score.toLocaleString("ko-KR");
+  document.getElementById("finalBest").textContent = `${gameMode === "survival" ? "서바이벌" : "캐주얼"} 최고 ${best.toLocaleString("ko-KR")}`;
+  gameOverModal.querySelector(".sub").textContent = reasonText || "더 이상 놓을 자리가 없어요.";
+  const reviveBtn = document.getElementById("reviveBtn");
+  reviveBtn.disabled = reviveUsed;
+  reviveBtn.textContent = reviveUsed ? "이어하기 사용 완료" : (gameMode === "survival" ? "▶ 광고 보고 이어하기 (+20초)" : "▶ 광고 보고 이어하기 (1회)");
+  gameOverModal.classList.add("show");
+  playTone(220, 0.28, "sawtooth", 0.08);
+  setTimeout(() => playTone(165, 0.35, "sawtooth", 0.08), 160);
+}
+
+function checkGameOver() {
+  // HOLD(킵) 칸이 비어 있고 손에 블록이 남아 있으면 아직 킵해서 버틸 수 있으므로 게임 오버 X
+  if (!holdPiece && hand.some(Boolean)) return false;
+  const candidates = hand.filter(Boolean);
+  if (holdPiece) candidates.push(holdPiece);
+  if (candidates.length === 0) return false;
+  if (!candidates.some(pieceFitsAnywhere)) {
+    triggerGameOver("더 이상 놓을 자리가 없어요.");
+    return true;
+  }
+  return false;
+}
+
+function placePiece(slotKey, r0, c0) {
+  const isHold = slotKey === "hold";
+  const p = isHold ? holdPiece : hand[slotKey];
+  if (!p || !canPlace(p.shape, r0, c0)) return false;
+
+  let placedCount = 0;
+  for (let r = 0; r < p.shape.length; r++) {
+    for (let c = 0; c < p.shape[0].length; c++) {
+      if (!p.shape[r][c]) continue;
+      board[r0 + r][c0 + c] = p.color;
+      placedCount++;
+    }
+  }
+  if (isHold) holdPiece = null;
+  else hand[slotKey] = null;
+  score += placedCount;
+  vibrate(14);
+  playTone(300, 0.07, "sine", 0.06);
+
+  const { rowsToClear, colsToClear } = findFullLines(null, 0, 0);
+  const totalLines = rowsToClear.length + colsToClear.length;
+  renderBoard();
+
+  if (totalLines > 0) {
+    combo++;
+    const bonus = totalLines * 10 * totalLines + (combo > 1 ? combo * 10 : 0);
+    score += bonus;
+    if (gameMode === "survival") {
+      timeLeft += totalLines * 5;
+      updateTimerUI();
+    } else if (gameMode === "challenge") {
+      challengeClearedLines += totalLines;
+      updateTimerUI();
+    }
+    const labelTag = totalLines >= 3 ? `트리플! ` : (totalLines === 2 ? `더블! ` : "");
+    const timeTag = gameMode === "survival" ? ` · +${totalLines * 5}s` : "";
+    showFloat(`${labelTag}+${bonus}${timeTag}`);
+    vibrate([18, 22, 28]);
+    boardWrap.classList.remove("shake");
+    void boardWrap.offsetWidth;
+    boardWrap.classList.add("shake");
+    playClearSound(totalLines, combo);
+    showCombo(combo);
+
+    const toClear = new Set();
+    rowsToClear.forEach(r => { for (let c = 0; c < SIZE; c++) toClear.add(`${r},${c}`); });
+    colsToClear.forEach(c => { for (let r = 0; r < SIZE; r++) toClear.add(`${r},${c}`); });
+
+    toClear.forEach(key => {
+      const [r, c] = key.split(",").map(Number);
+      spawnParticles(r, c, board[r][c]);
+      getCellEl(r, c).classList.add("pop");
+    });
+    setTimeout(() => {
+      toClear.forEach(key => {
+        const [r, c] = key.split(",").map(Number);
+        board[r][c] = null;
+      });
+      // 보드 올 클리어 보너스!
+      const isAllClear = board.every(row => row.every(cell => !cell));
+      if (isAllClear) {
+        score += 300;
+        showFloat("ALL CLEAR +300!");
+        playClearSound(4, 6);
+        vibrate([30, 30, 50]);
+        updateScores();
+      }
+      renderBoard();
+      renderTray();
+      if (gameMode === "challenge" && challengeClearedLines >= challengeGoalLines) {
+        stopTimer();
+        clearSavedGame();
+        if (challengeStage >= maxChallengeStage && maxChallengeStage <= MAX_CHALLENGE_STAGES) {
+          maxChallengeStage = challengeStage + 1;
+          localStorage.setItem("grid7_challenge_max", String(maxChallengeStage));
+          refreshChallengeBadge();
+        }
+        const m = document.getElementById("stageClearModal");
+        const isFinal = challengeStage >= MAX_CHALLENGE_STAGES;
+        document.getElementById("stageClearTitle").textContent = isFinal ? "전체 50스테이지 클리어!" : `STAGE ${challengeStage} 클리어!`;
+        document.getElementById("stageClearSub").textContent = isFinal ? "모든 50단계 도전을 정복했어요." : `목표 ${challengeGoalLines}줄을 모두 지웠어요.`;
+        document.getElementById("stageClearScore").textContent = `${score.toLocaleString("ko-KR")}점`;
+        document.getElementById("stageClearMeta").textContent = isFinal ? "처음부터 다시 도전할 수 있어요." : `다음: STAGE ${challengeStage + 1}`;
+        document.getElementById("nextStageBtn").textContent = isFinal ? "STAGE 1부터 다시" : `STAGE ${challengeStage + 1} 시작`;
+        m.classList.add("show");
+        playClearSound(4, 7);
+        vibrate([30, 30, 60]);
+        return;
+      }
+      if (hand.every(x => x === null)) dealHand();
+      saveGameState();
+      checkGameOver();
+    }, 540);
+  } else {
+    combo = 0;
+    showCombo(0);
+    renderTray();
+    if (hand.every(x => x === null)) dealHand();
+    saveGameState();
+    checkGameOver();
+  }
+
+  updateScores();
+  return true;
+}
+
+function getBoardMetrics() {
+  const rect = boardEl.getBoundingClientRect();
+  const cellPx = (rect.width - 5 * (SIZE - 1)) / SIZE;
+  return { rect, cellPx };
+}
+
+function startDrag(slotKey, clientX, clientY) {
+  const p = slotKey === "hold" ? holdPiece : hand[slotKey];
+  if (!p) return;
+  const { cellPx } = getBoardMetrics();
+  const rows = p.shape.length, cols = p.shape[0].length;
+  dragLayer.innerHTML = "";
+  const grid = document.createElement("div");
+  grid.className = "drag-grid";
+  grid.style.gridTemplateColumns = `repeat(${cols}, ${cellPx}px)`;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const dc = document.createElement("div");
+      dc.className = p.shape[r][c] ? "drag-cell" : "drag-cell blank";
+      dc.style.width = `${cellPx}px`;
+      dc.style.height = `${cellPx}px`;
+      if (p.shape[r][c]) dc.style.background = p.color;
+      grid.appendChild(dc);
+    }
+  }
+  dragLayer.appendChild(grid);
+  dragLayer.style.display = "block";
+
+  const slotEl = document.querySelector(`[data-slot="${slotKey}"]`);
+  if (slotEl) slotEl.classList.add("dragging");
+  dragState = { slot: slotKey, piece: p, cellPx, targetR: null, targetC: null, overHold: false };
+  moveDrag(clientX, clientY);
+}
+
+function isPointInHold(x, y) {
+  const holdEl = document.getElementById("holdSlot");
+  const r = holdEl.getBoundingClientRect();
+  return x >= r.left - 8 && x <= r.right + 8 && y >= r.top - 8 && y <= r.bottom + 8;
+}
+
+function moveDrag(clientX, clientY) {
+  if (!dragState) return;
+  const offsetY = 72; // 손가락 위에 떠서 가리지 않게
+  const drawX = clientX;
+  const drawY = clientY - offsetY;
+  dragLayer.style.left = `${drawX}px`;
+  dragLayer.style.top = `${drawY}px`;
+
+  // HOLD 슬롯 드래그 오버 표시 (핸드 블록일 때만)
+  const holdEl = document.getElementById("holdSlot");
+  const overHold = dragState.slot !== "hold" && isPointInHold(clientX, clientY);
+  dragState.overHold = overHold;
+  holdEl.classList.toggle("drag-over", overHold);
+
+  clearPreview();
+  if (overHold) {
+    dragState.targetR = null;
+    dragState.targetC = null;
+    return;
+  }
+
+  const { rect, cellPx } = getBoardMetrics();
+  const step = cellPx + 5;
+  const rows = dragState.piece.shape.length;
+  const cols = dragState.piece.shape[0].length;
+  const topLeftX = drawX - (cols * step - 5) / 2;
+  const topLeftY = drawY - (rows * step - 5) / 2;
+
+  const r0 = Math.round((topLeftY - rect.top) / step);
+  const c0 = Math.round((topLeftX - rect.left) / step);
+
+  if (canPlace(dragState.piece.shape, r0, c0)) {
+    dragState.targetR = r0;
+    dragState.targetC = c0;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (!dragState.piece.shape[r][c]) continue;
+        getCellEl(r0 + r, c0 + c).classList.add("ghost-ok");
+      }
+    }
+    const { rowsToClear, colsToClear } = findFullLines(dragState.piece.shape, r0, c0);
+    rowsToClear.forEach(r => { for (let c = 0; c < SIZE; c++) getCellEl(r, c).classList.add("preview-clear"); });
+    colsToClear.forEach(c => { for (let r = 0; r < SIZE; r++) getCellEl(r, c).classList.add("preview-clear"); });
+  } else {
+    dragState.targetR = null;
+    dragState.targetC = null;
+  }
+}
+
+function endDrag() {
+  if (!dragState) return;
+  const { slot, targetR, targetC, overHold } = dragState;
+  clearPreview();
+  document.getElementById("holdSlot").classList.remove("drag-over");
+  dragLayer.style.display = "none";
+  dragState = null;
+
+  if (overHold && slot !== "hold") {
+    const tmp = holdPiece;
+    holdPiece = hand[slot];
+    hand[slot] = tmp;
+    playTone(520, 0.08, "triangle", 0.07);
+    renderTray();
+    if (hand.every(x => x === null)) dealHand();
+    saveGameState();
+    checkGameOver();
+    return;
+  }
+
+  if (targetR !== null && targetC !== null) {
+    placePiece(slot, targetR, targetC);
+  } else {
+    renderTray();
+  }
+}
+
+document.querySelectorAll(".slot").forEach(slotEl => {
+  slotEl.addEventListener("pointerdown", e => {
+    const idx = Number(slotEl.dataset.slot);
+    if (!hand[idx]) return;
+    e.preventDefault();
+    if (activeItem) { applyItemToSlot(idx); return; }
+    startDrag(idx, e.clientX, e.clientY);
+  });
+});
+document.getElementById("holdSlot").addEventListener("pointerdown", e => {
+  if (!holdPiece) return;
+  e.preventDefault();
+  if (activeItem) { applyItemToSlot("hold"); return; }
+  startDrag("hold", e.clientX, e.clientY);
+});
+window.addEventListener("pointermove", e => {
+  if (!dragState) return;
+  e.preventDefault();
+  moveDrag(e.clientX, e.clientY);
+}, { passive: false });
+window.addEventListener("pointerup", endDrag);
+window.addEventListener("pointercancel", endDrag);
+
+function triggerInterstitialIfNeeded() {
+  // AdMob 전면 광고 훅: 3판마다 1회 호출 지점 (출시 시 AdMob plugin 연결)
+  if (gamesPlayed > 0 && gamesPlayed % 3 === 0) {
+    // Capacitor AdMob showInterstitial() 연동 위치
+  }
+}
+
+function reviveWithAd() {
+  if (reviveUsed) return;
+  reviveUsed = true;
+  // 출시 시 여기에서 AdMob Rewarded Ad 시청 완료 콜백 후 실행
+  const center = Math.floor(SIZE / 2);
+  for (let r = center - 1; r <= center + 1; r++) {
+    for (let c = center - 1; c <= center + 1; c++) {
+      if (r >= 0 && r < SIZE && c >= 0 && c < SIZE) board[r][c] = null;
+    }
+  }
+  if (gameMode === "survival") {
+    timeLeft = Math.max(timeLeft, 0) + 20;
+    startTimer();
+  }
+  gameOverModal.classList.remove("show");
+  renderBoard();
+  renderTray();
+  showFloat(gameMode === "survival" ? "이어하기! +20s" : "이어하기!");
+  playClearSound(2, 2);
+}
+
+function startNewGame(m = gameMode, stageNum = null) {
+  gameMode = m;
+  board = Array.from({ length: SIZE }, () => Array(SIZE).fill(null));
+  holdPiece = null;
+  reviveUsed = false;
+  rotateLeft = 5 + bonusRotate;
+  bonusRotate = 0;
+  localStorage.setItem("grid7_bonus_rot", "0");
+  activeItem = null;
+  timeLeft = 60;
+  if (gameMode === "challenge") {
+    challengeStage = stageNum || Math.min(maxChallengeStage, MAX_CHALLENGE_STAGES);
+    seedChallengeBlocks(challengeStage);
+  }
+  gamesPlayed++;
+  localStorage.setItem("blockpang_games", String(gamesPlayed));
+  score = 0;
+  combo = 0;
+  document.getElementById("stageClearModal").classList.remove("show");
+  gameOverModal.classList.remove("show");
+  lobbyEl.classList.add("hide");
+  showCombo(0);
+  syncItemUI();
+  updateScores();
+  renderBoard();
+  dealHand();
+  saveGameState();
+  startTimer();
+  updateBgmForMode();
+}
+
+function resumeSavedGame() {
+  const s = loadSavedGame();
+  if (!s) { startNewGame("casual"); return; }
+  board = s.board;
+  hand = Array.isArray(s.hand) ? s.hand : [null, null, null];
+  holdPiece = s.holdPiece || null;
+  score = Number(s.score || 0);
+  gameMode = ["casual", "survival", "challenge"].includes(s.gameMode) ? s.gameMode : "casual";
+  challengeStage = Number(s.challengeStage || 1);
+  challengeGoalLines = Number(s.challengeGoalLines || 2);
+  challengeClearedLines = Number(s.challengeClearedLines || 0);
+  timeLeft = Number(s.timeLeft || 60);
+  combo = Number(s.combo || 0);
+  reviveUsed = !!s.reviveUsed;
+  rotateLeft = typeof s.rotateLeft === "number" ? s.rotateLeft : 5;
+  activeItem = null;
+  document.getElementById("stageClearModal").classList.remove("show");
+  gameOverModal.classList.remove("show");
+  lobbyEl.classList.add("hide");
+  showCombo(combo);
+  syncItemUI();
+  updateScores();
+  renderBoard();
+  renderTray();
+  startTimer();
+  updateBgmForMode();
+}
+
+const bgmToggleBtn = document.getElementById("bgmToggleBtn");
+function syncBgmBtn() {
+  bgmToggleBtn.textContent = bgmOn ? "ON" : "OFF";
+  bgmToggleBtn.classList.toggle("on", bgmOn);
+}
+syncBgmBtn();
+bgmToggleBtn.addEventListener("click", () => {
+  bgmOn = !bgmOn;
+  localStorage.setItem("grid7_bgm", bgmOn ? "on" : "off");
+  syncBgmBtn();
+  if (bgmOn && lobbyEl.classList.contains("hide")) updateBgmForMode();
+  else stopAllBgm();
+});
+
+const soundToggleBtn = document.getElementById("soundToggleBtn");
+function syncSoundBtn() {
+  soundToggleBtn.textContent = soundOn ? "ON" : "OFF";
+  soundToggleBtn.classList.toggle("on", soundOn);
+}
+syncSoundBtn();
+soundToggleBtn.addEventListener("click", () => {
+  soundOn = !soundOn;
+  localStorage.setItem("blockpang_sound", soundOn ? "on" : "off");
+  syncSoundBtn();
+});
+
+const vibToggleBtn = document.getElementById("vibToggleBtn");
+function syncVibBtn() {
+  vibToggleBtn.textContent = vibOn ? "ON" : "OFF";
+  vibToggleBtn.classList.toggle("on", vibOn);
+}
+syncVibBtn();
+vibToggleBtn.addEventListener("click", () => {
+  vibOn = !vibOn;
+  localStorage.setItem("grid7_vibrate", vibOn ? "on" : "off");
+  syncVibBtn();
+  if (vibOn) vibrate(18);
+});
+
+document.getElementById("itemRotateBtn").addEventListener("click", () => {
+  if (rotateLeft <= 0) {
+    // 출시 시 AdMob 보상형 광고 시청 완료 후 +3 충전 위치
+    rotateLeft = 3;
+    showFloat("광고 충전! 회전 +3");
+    syncItemUI();
+    saveGameState();
+    return;
+  }
+  activeItem = activeItem === "rotate" ? null : "rotate";
+  syncItemUI();
+});
+
+document.getElementById("resumeBtn").addEventListener("click", resumeSavedGame);
+document.getElementById("startCasualBtn").addEventListener("click", () => startNewGame("casual"));
+document.getElementById("startSurvivalBtn").addEventListener("click", () => startNewGame("survival"));
+document.getElementById("startChallengeBtn").addEventListener("click", () => {
+  renderStageSelectGrid();
+  document.getElementById("stageSelectModal").classList.add("show");
+});
+document.getElementById("closeStageSelectBtn").addEventListener("click", () => {
+  document.getElementById("stageSelectModal").classList.remove("show");
+});
+document.getElementById("stageSelectModal").addEventListener("click", e => {
+  if (e.target === document.getElementById("stageSelectModal")) document.getElementById("stageSelectModal").classList.remove("show");
+});
+document.getElementById("claimDailyBtn").addEventListener("click", () => {
+  const today = new Date().toISOString().slice(0, 10);
+  localStorage.setItem("grid7_daily_date", today);
+  bonusRotate += 1;
+  localStorage.setItem("grid7_bonus_rot", String(bonusRotate));
+  rotateLeft += 1;
+  syncItemUI();
+  vibrate(18);
+  playTone(640, 0.1, "triangle", 0.08);
+  document.getElementById("dailyModal").classList.remove("show");
+});
+document.getElementById("nextStageBtn").addEventListener("click", () => {
+  const next = challengeStage >= MAX_CHALLENGE_STAGES ? 1 : challengeStage + 1;
+  startNewGame("challenge", next);
+});
+document.getElementById("stageLobbyBtn").addEventListener("click", () => {
+  document.getElementById("stageClearModal").classList.remove("show");
+  refreshChallengeBadge();
+  refreshResumeBtn();
+  lobbyEl.classList.remove("hide");
+});
+document.getElementById("homeBtn").addEventListener("click", () => {
+  stopTimer();
+  boardWrap.classList.remove("danger-pulse");
+  saveGameState();
+  refreshResumeBtn();
+  lobbyEl.classList.remove("hide");
+});
+document.getElementById("lobbyRankBtn").addEventListener("click", () => {
+  renderRanks("casual");
+  rankModal.classList.add("show");
+});
+document.getElementById("lobbySettingsBtn").addEventListener("click", () => {
+  document.getElementById("exitGameNote").style.display = "none";
+  settingsModal.classList.add("show");
+});
+document.querySelectorAll(".rank-tab").forEach(btn => {
+  btn.addEventListener("click", () => renderRanks(btn.dataset.rankMode));
+});
+
+document.getElementById("rankBtn").addEventListener("click", () => {
+  renderRanks(gameMode);
+  rankModal.classList.add("show");
+});
+document.getElementById("closeRankBtn").addEventListener("click", () => rankModal.classList.remove("show"));
+rankModal.addEventListener("click", e => { if (e.target === rankModal) rankModal.classList.remove("show"); });
+
+document.getElementById("settingsBtn").addEventListener("click", () => {
+  document.getElementById("exitGameNote").style.display = "none";
+  settingsModal.classList.add("show");
+});
+document.getElementById("closeSettingsBtn").addEventListener("click", () => settingsModal.classList.remove("show"));
+settingsModal.addEventListener("click", e => { if (e.target === settingsModal) settingsModal.classList.remove("show"); });
+
+document.getElementById("settingsRestartBtn").addEventListener("click", () => {
+  settingsModal.classList.remove("show");
+  document.getElementById("confirmRestartModal").classList.add("show");
+});
+const confirmRestartModal = document.getElementById("confirmRestartModal");
+document.getElementById("cancelRestartBtn").addEventListener("click", () => {
+  confirmRestartModal.classList.remove("show");
+  settingsModal.classList.add("show");
+});
+document.getElementById("confirmRestartBtn").addEventListener("click", () => {
+  if (score > 0) saveScoreToRanks(score, gameMode);
+  confirmRestartModal.classList.remove("show");
+  startNewGame(gameMode);
+});
+confirmRestartModal.addEventListener("click", e => { if (e.target === confirmRestartModal) confirmRestartModal.classList.remove("show"); });
+
+document.getElementById("openShopBtn").addEventListener("click", () => {
+  settingsModal.classList.remove("show");
+  document.getElementById("shopStatusNote").textContent = "※ 실제 결제는 플레이스토어 출시 시 Google Play 결제로 연동됩니다.";
+  shopModal.classList.add("show");
+});
+document.getElementById("backToSettingsBtn").addEventListener("click", () => {
+  shopModal.classList.remove("show");
+  settingsModal.classList.add("show");
+});
+document.getElementById("closeShopBtn").addEventListener("click", () => shopModal.classList.remove("show"));
+shopModal.addEventListener("click", e => { if (e.target === shopModal) shopModal.classList.remove("show"); });
+
+document.getElementById("buyNoAdsBtn").addEventListener("click", () => {
+  document.getElementById("shopStatusNote").textContent = "출시 후 Google Play 결제로 광고 제거 패스를 구매할 수 있어요.";
+});
+document.getElementById("buyRot10Btn").addEventListener("click", () => {
+  document.getElementById("shopStatusNote").textContent = "출시 후 Google Play 결제로 회전 +20회를 구매할 수 있어요.";
+});
+document.getElementById("freeRotAdBtn").addEventListener("click", () => {
+  rotateLeft += 3;
+  syncItemUI();
+  saveGameState();
+  vibrate(14);
+  playTone(620, 0.09, "triangle", 0.08);
+  document.getElementById("shopStatusNote").textContent = `테스트 충전 완료! (+3회) 현재 회전 ${rotateLeft}회 보유 중이에요.`;
+});
+
+document.getElementById("exitGameBtn").addEventListener("click", () => {
+  try { window.close(); } catch (e) {}
+  try { if (history.length > 1) history.back(); } catch (e) {}
+  setTimeout(() => { document.getElementById("exitGameNote").style.display = "block"; }, 220);
+});
+
+document.getElementById("reviveBtn").addEventListener("click", reviveWithAd);
+document.getElementById("retryBtn").addEventListener("click", () => {
+  triggerInterstitialIfNeeded();
+  startNewGame(gameMode);
+});
+
+initBoardDom();
+board = Array.from({ length: SIZE }, () => Array(SIZE).fill(null));
+renderBoard();
+renderTray();
+updateScores();
+syncItemUI();
+refreshChallengeBadge();
+refreshResumeBtn();
+
+// 1.0초 시크한 스플래시 화면 (탭하면 즉시 스킵)
+const splashEl = document.getElementById("splash");
+const hideSplash = () => splashEl.classList.add("hide");
+setTimeout(hideSplash, 1000);
+splashEl.addEventListener("click", hideSplash);
+
+const I18N = {
+  ko: {
+    lobbySub: "모드를 선택해 주세요", resume: "이어하기",
+    casual: "캐주얼 모드", casualDesc: "시간 제한 없이 여유롭게 최고 점수 도전",
+    survival: "서바이벌 모드", survivalDesc: "60초 제한 · 줄을 지울 때마다 +5초 보너스",
+    challenge: "도전 모드", challengeDesc: "랜덤 블록 배치 · 1~50 스테이지 정복",
+    rankBtn: "🏆 순위표", setBtn: "⚙ 설정",
+    score: "점수", best: "최고", rotBtn: "↻ 블록 회전 (90°)",
+    holdEmpty: "킵", adBanner: "배너 광고 영역 (AdMob 연동 예정)",
+    rankTitle: "순위표 (TOP 5)", rankSub: "모드별 최고 점수 1위~5위",
+    tabCasual: "캐주얼", tabSurvival: "서바이벌", close: "닫기",
+    setTitle: "설정", setSub: "게임 환경 및 기록 관리",
+    bgm: "배경음악 (BGM)", sfx: "효과음", vib: "진동 (햅틱)",
+    restart: "새 게임 시작", shopOpen: "상점 (광고 제거 · 아이템)", exit: "종료하기",
+    exitNote: "상단 닫기(←) 또는 뒤로 가기 버튼으로 종료해 주세요.",
+    shopTitle: "상점", shopSub: "아이템 충전 및 편의 옵션",
+    shopNoAds: "광고 제거 패스", shopNoAdsDesc: "배너 · 전면 광고 영구 제거",
+    shopRot: "블록 회전 +20회", shopRotDesc: "즉시 20회 충전 (인앱결제 예정)",
+    shopFree: "무료 회전 +3회", shopFreeDesc: "짧은 광고 시청 후 즉시 충전",
+    shopWatch: "▶ 광고 보기", shopBack: "← 뒤로 가기",
+    shopNote: "※ 실제 결제는 플레이스토어 출시 시 Google Play 결제로 연동됩니다.",
+    stageTitle: "도전 모드 (S1~S50)",
+    dailyTitle: "오늘의 출석 보상", dailyDesc: "매일 첫 접속 보상으로<br><strong>블록 회전 +1회</strong>를 드립니다.",
+    dailyClaim: "보상 받기",
+    confTitle: "새 게임을 시작할까요?", confSub: "현재 진행 중인 판은 초기화되며,<br>현재 점수는 순위표에 자동 저장됩니다.",
+    cancel: "취소", confOk: "새로 시작",
+    overTitle: "게임 오버!", overSub: "더 이상 놓을 자리가 없어요.",
+    revive: "▶ 광고 보고 이어하기 (1회)", retry: "다시 도전하기",
+    langName: "한국어"
+  },
+  en: {
+    lobbySub: "Choose a mode", resume: "Continue",
+    casual: "Casual Mode", casualDesc: "No timer · Relax and chase your high score",
+    survival: "Survival Mode", survivalDesc: "60s timer · +5s bonus per cleared line",
+    challenge: "Challenge Mode", challengeDesc: "Pre-filled blocks · 50 curated stages",
+    rankBtn: "🏆 Ranks", setBtn: "⚙ Settings",
+    score: "SCORE", best: "BEST", rotBtn: "↻ Rotate Block (90°)",
+    holdEmpty: "HOLD", adBanner: "Banner Ad Space (AdMob Ready)",
+    rankTitle: "Leaderboard (TOP 5)", rankSub: "Best 5 scores per mode",
+    tabCasual: "Casual", tabSurvival: "Survival", close: "Close",
+    setTitle: "Settings", setSub: "Preferences & controls",
+    bgm: "Music (BGM)", sfx: "Sound FX", vib: "Vibration",
+    restart: "New Game", shopOpen: "Shop (Remove Ads · Items)", exit: "Exit",
+    exitNote: "Use the top back button to close the app.",
+    shopTitle: "Shop", shopSub: "Items & upgrades",
+    shopNoAds: "Remove Ads Pass", shopNoAdsDesc: "Permanently remove banner & interstitial ads",
+    shopRot: "Rotate +20 Pack", shopRotDesc: "Instant 20 rotations (In-app purchase)",
+    shopFree: "Free Rotate +3", shopFreeDesc: "Watch a short ad to refill",
+    shopWatch: "▶ Watch Ad", shopBack: "← Back",
+    shopNote: "* Real billing connects via Google Play on release.",
+    stageTitle: "Challenge (S1–S50)",
+    dailyTitle: "Daily Reward", dailyDesc: "First login today:<br><strong>Block Rotate +1</strong>",
+    dailyClaim: "Claim",
+    confTitle: "Start a new game?", confSub: "Your current board will reset.<br>Current score is saved to leaderboard.",
+    cancel: "Cancel", confOk: "Restart",
+    overTitle: "Game Over!", overSub: "No more valid moves.",
+    revive: "▶ Watch Ad to Revive (1x)", retry: "Play Again",
+    langName: "English"
+  }
+};
+
+let appLang = localStorage.getItem("blockgrid_lang") || ((navigator.language || "").toLowerCase().startsWith("ko") ? "ko" : "en");
+
+function applyLanguage() {
+  const t = I18N[appLang] || I18N.ko;
+  const setTxt = (id, v, html = false) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (html) el.innerHTML = v; else el.textContent = v;
+  };
+  document.documentElement.lang = appLang;
+  setTxt("lobbySubtitle", t.lobbySub);
+  setTxt("resumeLabel", t.resume);
+  setTxt("casualTitle", t.casual); setTxt("casualDesc", t.casualDesc);
+  setTxt("survivalTitle", t.survival); setTxt("survivalDesc", t.survivalDesc);
+  setTxt("challengeTitle", t.challenge); setTxt("challengeDesc", t.challengeDesc);
+  setTxt("lobbyRankBtn", t.rankBtn); setTxt("lobbySettingsBtn", t.setBtn);
+  setTxt("scoreLabel", t.score); setTxt("bestLabel", t.best);
+  setTxt("rotLabel", t.rotBtn);
+  const he = document.querySelector(".hold-empty"); if (he) he.textContent = t.holdEmpty;
+  const adTxt = document.querySelector("#adBannerSlot span:last-child"); if (adTxt) adTxt.textContent = t.adBanner;
+  const rH = document.querySelector("#rankModal h2"); if (rH) rH.textContent = t.rankTitle;
+  const rS = document.querySelector("#rankModal .sub"); if (rS) rS.textContent = t.rankSub;
+  const rc = document.querySelector('[data-rank-mode="casual"]'); if (rc) rc.textContent = t.tabCasual;
+  const rs = document.querySelector('[data-rank-mode="survival"]'); if (rs) rs.textContent = t.tabSurvival;
+  setTxt("closeRankBtn", t.close);
+  const sH = document.querySelector("#settingsModal h2"); if (sH) sH.textContent = t.setTitle;
+  const sS = document.querySelector("#settingsModal .sub"); if (sS) sS.textContent = t.setSub;
+  setTxt("bgmLabel", t.bgm); setTxt("soundLabel", t.sfx); setTxt("vibLabel", t.vib);
+  setTxt("settingsRestartBtn", t.restart); setTxt("openShopBtn", t.shopOpen);
+  setTxt("exitGameBtn", t.exit); setTxt("exitGameNote", t.exitNote); setTxt("closeSettingsBtn", t.close);
+  const shH = document.querySelector("#shopModal h2"); if (shH) shH.textContent = t.shopTitle;
+  const shS = document.querySelector("#shopModal .sub"); if (shS) shS.textContent = t.shopSub;
+  const shNames = document.querySelectorAll("#shopModal .shop-name");
+  const shDescs = document.querySelectorAll("#shopModal .shop-desc");
+  if (shNames[0]) shNames[0].textContent = t.shopNoAds;
+  if (shDescs[0]) shDescs[0].textContent = t.shopNoAdsDesc;
+  if (shNames[1]) shNames[1].textContent = t.shopRot;
+  if (shDescs[1]) shDescs[1].textContent = t.shopRotDesc;
+  if (shNames[2]) shNames[2].textContent = t.shopFree;
+  if (shDescs[2]) shDescs[2].textContent = t.shopFreeDesc;
+  setTxt("freeRotAdBtn", t.shopWatch); setTxt("backToSettingsBtn", t.shopBack); setTxt("closeShopBtn", t.close);
+  setTxt("shopStatusNote", t.shopNote);
+  const stH = document.querySelector("#stageSelectModal h2"); if (stH) stH.textContent = t.stageTitle;
+  setTxt("closeStageSelectBtn", t.close);
+  const dH = document.querySelector("#dailyModal h2"); if (dH) dH.textContent = t.dailyTitle;
+  const dS = document.querySelector("#dailyModal .sub"); if (dS) dS.innerHTML = t.dailyDesc;
+  setTxt("claimDailyBtn", t.dailyClaim);
+  const cH = document.querySelector("#confirmRestartModal h2"); if (cH) cH.textContent = t.confTitle;
+  const cS = document.querySelector("#confirmRestartModal .sub"); if (cS) cS.innerHTML = t.confSub;
+  setTxt("cancelRestartBtn", t.cancel); setTxt("confirmRestartBtn", t.confOk);
+  const gH = document.querySelector("#gameOverModal h2"); if (gH) gH.textContent = t.overTitle;
+  const gS = document.querySelector("#gameOverModal .sub"); if (gS) gS.textContent = t.overSub;
+  setTxt("reviveBtn", t.revive); setTxt("retryBtn", t.retry);
+  setTxt("langToggleBtn", t.langName);
+}
+
+document.getElementById("langToggleBtn").addEventListener("click", () => {
+  appLang = (appLang === "ko") ? "en" : "ko";
+  localStorage.setItem("blockgrid_lang", appLang);
+  applyLanguage();
+});
+
+applyLanguage();
+checkDailyReward();
+</script>
+</body>
+</html>
