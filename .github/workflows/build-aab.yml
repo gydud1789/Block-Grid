@@ -19,7 +19,7 @@ jobs:
           java-version: 17
       - name: Install dependencies
         run: npm install
-      - name: Add Android platform & sync
+      - name: Add Android platform and sync
         run: |
           if [ ! -d "android" ]; then npx cap add android; fi
           npx cap sync android
@@ -28,29 +28,8 @@ jobs:
           if [ -d "android-icons/res" ]; then
             cp -rf android-icons/res/* android/app/src/main/res/
           fi
-      - name: Enable VIBRATE & auto-play audio in Android
-        run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          if ! grep -q "android.permission.VIBRATE" "$MANIFEST"; then
-            sed -i 's|<application|\n    <application|' "$MANIFEST"
-          fi
-          MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
-          if [ -n "$MAIN_ACT" ]; then
-            cat < "$MAIN_ACT"
-          package com.hyozzang.blockgrid;
-          import android.os.Bundle;
-          import com.getcapacitor.BridgeActivity;
-          public class MainActivity extends BridgeActivity {
-              @Override
-              public void onCreate(Bundle savedInstanceState) {
-                  super.onCreate(savedInstanceState);
-                  if (getBridge() != null && getBridge().getWebView() != null) {
-                      getBridge().getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);
-                  }
-              }
-          }
-          EOF
-          fi
+      - name: Enable VIBRATE and autoplay
+        run: bash android-patch/apply.sh
       - name: Build Release AAB and Debug APK
         working-directory: android
         run: |
