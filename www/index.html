@@ -17,6 +17,50 @@
     --gold: #f4f4f5;
     --danger: #e11d48;
   }
+  body.light {
+    --bg: #f3f4f6;
+    --panel: #ffffff;
+    --board-bg: #e5e7eb;
+    --cell-empty: #d5d8de;
+    --cell-border: rgba(15,23,42,0.08);
+    --text: #18181b;
+    --muted: #52525b;
+    --accent: #18181b;
+    --gold: #18181b;
+  }
+  body.light .splash-title, body.light .lobby-title h1, body.light .score-v, body.light .rank-score, body.light .final-score, body.light .shop-name, body.light .set-row span, body.light .timer-pill, body.light .icon-btn, body.light .item-btn, body.light .lobby-sub-btn, body.light .stage-cell { color: #18181b; }
+  body.light .icon-btn, body.light .score-box, body.light .timer-pill, body.light .tray, body.light .hold-slot, body.light .item-btn, body.light .lobby-sub-btn, body.light .set-row, body.light .rank-row, body.light .shop-item, body.light .ad-banner-slot {
+    border-color: rgba(15,23,42,0.12); background: #ffffff;
+  }
+  body.light .set-btn {
+    border-color: rgba(15,23,42,0.18); background: #f4f4f5; color: #18181b;
+  }
+  body.light .set-btn.danger {
+    color: #be123c; border-color: rgba(190,18,60,0.28); background: rgba(190,18,60,0.08);
+  }
+  body.light .rank-num { color: #52525b; }
+  body.light .rank-row.top1 .rank-num { color: #18181b; }
+  body.light .shop-desc, body.light .shop-note { color: #52525b; }
+  body.light .board-wrap {
+    box-shadow: 0 14px 30px rgba(15,23,42,0.12);
+    border-color: rgba(15,23,42,0.1);
+  }
+  body.light .mode-btn { border-color: rgba(15,23,42,0.12); background: #ffffff; color: #18181b; }
+  body.light .mode-btn.primary { background: #18181b; color: #fafafa; border-color: #18181b; }
+  body.light .btn-play, body.light .toggle-btn.on, body.light .rank-tab.active, body.light .stage-cell.current, body.light .shop-buy {
+    background: #18181b; color: #fafafa; border-color: #18181b;
+  }
+  body.light .toggle-btn { background: #e4e4e7; color: #52525b; border-color: rgba(15,23,42,0.12); }
+  body.light .shop-buy.alt { background: #e4e4e7; color: #18181b; }
+  body.light .resume-btn { border-color: rgba(24,24,27,0.35); background: rgba(24,24,27,0.06); color: #18181b; }
+  body.light .stage-cell.locked { background: rgba(15,23,42,0.04); color: #a1a1aa; border-color: rgba(15,23,42,0.06); }
+  body.light .stage-cell.cleared { background: rgba(110,148,136,0.22); border-color: rgba(110,148,136,0.55); color: #18181b; }
+  body.light .overlay { background: rgba(24,24,27,0.45); }
+  body.light .modal { border-color: rgba(15,23,42,0.12); box-shadow: 0 24px 48px rgba(15,23,42,0.2); }
+  body.light .rank-row.top1 { background: rgba(24,24,27,0.06); border-color: rgba(24,24,27,0.22); }
+  body.light .rank-tab { color: #52525b; }
+  body.light .rank-tabs { background: rgba(15,23,42,0.05); }
+  body.light .daily-badge { background: rgba(24,24,27,0.08); color: #18181b; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
   html, body {
     margin: 0; padding: 0; width: 100%; height: 100%;
@@ -565,6 +609,10 @@
       <button type="button" class="toggle-btn on" id="langToggleBtn">한국어</button>
     </div>
     <div class="set-row">
+      <span id="themeLabel">테마</span>
+      <button type="button" class="toggle-btn on" id="themeToggleBtn">다크</button>
+    </div>
+    <div class="set-row">
       <span id="bgmLabel">배경음악 (BGM)</span>
       <button type="button" class="toggle-btn" id="bgmToggleBtn">ON</button>
     </div>
@@ -633,6 +681,17 @@
     <p class="sub">매일 첫 접속 보상으로<br><strong>블록 회전 +1회</strong>를 드립니다.</p>
     <div class="final-score" style="font-size:32px">↻ +1</div>
     <button type="button" class="btn-play" id="claimDailyBtn" style="margin-top:14px">보상 받기</button>
+  </div>
+</div>
+
+<div class="overlay" id="confirmLobbyModal">
+  <div class="modal">
+    <h2 id="confirmLobbyTitle">로비로 나갈까요?</h2>
+    <p class="sub" id="confirmLobbySub">현재 진행 상황은 자동 저장되어<br>언제든 이어할 수 있습니다.</p>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:14px">
+      <button type="button" class="set-btn" id="cancelLobbyBtn" style="margin-top:0; min-height:48px">취소</button>
+      <button type="button" class="btn-play" id="confirmLobbyBtn" style="min-height:48px; font-size:15px">나가기</button>
+    </div>
   </div>
 </div>
 
@@ -726,24 +785,80 @@ let reviveUsed = false;
 let rotateLeft = 5;
 let bonusRotate = Number(localStorage.getItem("grid7_bonus_rot") || 0);
 let activeItem = null; // null | "rotate"
+let bgmLobby = new Audio("bgm-lobby.mp3");
 let bgmCasual = new Audio("bgm-casual.mp3");
 let bgmIntense = new Audio("bgm-intense.mp3");
-[bgmCasual, bgmIntense].forEach(a => { a.loop = true; a.volume = 0.34; a.preload = "auto"; });
+[bgmLobby, bgmCasual, bgmIntense].forEach(a => {
+  a.loop = true;
+  a.volume = 0.36;
+  a.preload = "auto";
+  a.addEventListener("ended", () => {
+    if (bgmOn && appIsActive && !document.hidden && currentBgm === a) {
+      try { a.currentTime = 0; a.play().catch(() => {}); } catch (e) {}
+    }
+  });
+});
+bgmLobby.volume = 0.4;
+try { bgmLobby.load(); } catch (e) {}
 let currentBgm = null;
+let appIsActive = true;
+
+// 웹뷰에서 loop/재생이 예기치 않게 멈추는 것 방지 (3초 워치독)
+setInterval(() => {
+  if (bgmOn && appIsActive && !document.hidden && currentBgm && currentBgm.paused) {
+    currentBgm.play().catch(() => {});
+  }
+}, 3000);
 
 function stopAllBgm() {
-  [bgmCasual, bgmIntense].forEach(a => { try { a.pause(); } catch (e) {} });
+  [bgmLobby, bgmCasual, bgmIntense].forEach(a => { try { a.pause(); } catch (e) {} });
   currentBgm = null;
 }
 
 function updateBgmForMode() {
-  if (!bgmOn) { stopAllBgm(); return; }
-  const target = (gameMode === "casual") ? bgmCasual : bgmIntense;
-  const other = (target === bgmCasual) ? bgmIntense : bgmCasual;
-  try { other.pause(); } catch (e) {}
+  if (!bgmOn || !appIsActive || document.hidden) { stopAllBgm(); return; }
+  const lEl = document.getElementById("lobby");
+  const inLobby = lEl ? !lEl.classList.contains("hide") : true;
+  const target = inLobby ? bgmLobby : ((gameMode === "casual") ? bgmCasual : bgmIntense);
+  [bgmLobby, bgmCasual, bgmIntense].forEach(a => {
+    if (a !== target) { try { a.pause(); } catch (e) {} }
+  });
   currentBgm = target;
   target.play().catch(() => {});
 }
+
+// 백그라운드/화면 꺼짐 시 즉시 BGM 일시정지, 복귀 시 자동 재개
+function handleAppPause() { appIsActive = false; stopAllBgm(); }
+function handleAppResume() { appIsActive = true; updateBgmForMode(); }
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) handleAppPause(); else handleAppResume();
+});
+window.addEventListener("pagehide", handleAppPause);
+window.addEventListener("pageshow", handleAppResume);
+if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
+  window.Capacitor.Plugins.App.addListener("appStateChange", ({ isActive }) => {
+    if (isActive) handleAppResume(); else handleAppPause();
+  });
+  window.Capacitor.Plugins.App.addListener("backButton", () => {
+    const anyModal = document.querySelector(".overlay.show");
+    if (anyModal) { anyModal.classList.remove("show"); return; }
+    const lEl = document.getElementById("lobby");
+    if (lEl && lEl.classList.contains("hide")) {
+      document.getElementById("confirmLobbyModal").classList.add("show");
+    } else if (window.Capacitor.Plugins.App.exitApp) {
+      window.Capacitor.Plugins.App.exitApp();
+    }
+  });
+}
+// 앱 시작·첫 터치 시 로비 BGM 즉시 해금 및 재생
+["touchstart", "pointerdown", "click"].forEach(ev => {
+  document.addEventListener(ev, () => {
+    appIsActive = true;
+    if (bgmOn && !document.hidden && (!currentBgm || currentBgm.paused)) {
+      updateBgmForMode();
+    }
+  }, { passive: true });
+});
 let gamesPlayed = Number(localStorage.getItem("blockpang_games") || 0);
 let audioCtx = null;
 let ranksMap = { casual: [], survival: [] };
@@ -854,7 +969,8 @@ function applyItemToSlot(slotKey) {
     if (rotateLeft <= 0) return false;
     p.shape = rotateMatrixCW(p.shape);
     rotateLeft--;
-    showFloat("↻ 회전!");
+    const _en = (localStorage.getItem("blockgrid_lang") || ((navigator.language || "").toLowerCase().startsWith("ko") ? "ko" : "en")) === "en";
+    showFloat(_en ? "↻ ROTATED!" : "↻ 회전!");
   }
   activeItem = null;
   vibrate(16);
@@ -886,8 +1002,13 @@ function refreshResumeBtn() {
   const s = loadSavedGame();
   if (s && s.score >= 0) {
     btn.classList.add("show");
-    const mName = s.gameMode === "survival" ? `서바이벌 · ${s.timeLeft}s` : (s.gameMode === "challenge" ? `도전 S${s.challengeStage || 1}` : "캐주얼");
-    meta.textContent = `${mName} · ${Number(s.score).toLocaleString("ko-KR")}점`;
+    const isEn = (localStorage.getItem("blockgrid_lang") || ((navigator.language || "").toLowerCase().startsWith("ko") ? "ko" : "en")) === "en";
+    const mName = s.gameMode === "survival"
+      ? `${isEn ? "Survival" : "서바이벌"} · ${s.timeLeft}s`
+      : (s.gameMode === "challenge"
+        ? `${isEn ? "Challenge" : "도전"} S${s.challengeStage || 1}`
+        : (isEn ? "Casual" : "캐주얼"));
+    meta.textContent = `${mName} · ${Number(s.score).toLocaleString(isEn ? "en-US" : "ko-KR")}${isEn ? " pts" : "점"}`;
   } else {
     btn.classList.remove("show");
   }
@@ -1161,7 +1282,8 @@ function renderTray() {
   if (!holdPiece) {
     const emp = document.createElement("span");
     emp.className = "hold-empty";
-    emp.textContent = "킵";
+    const curLang = localStorage.getItem("blockgrid_lang") || ((navigator.language || "").toLowerCase().startsWith("ko") ? "ko" : "en");
+    emp.textContent = curLang === "en" ? "HOLD" : "킵";
     holdEl.appendChild(emp);
   } else {
     if (!pieceFitsAnywhere(holdPiece)) holdEl.classList.add("blocked");
@@ -1224,7 +1346,8 @@ function showFloat(text) {
 
 function showCombo(c) {
   if (c >= 2) {
-    comboBar.textContent = `${c} 콤보!!`;
+    const _en = (localStorage.getItem("blockgrid_lang") || ((navigator.language || "").toLowerCase().startsWith("ko") ? "ko" : "en")) === "en";
+    comboBar.textContent = _en ? `${c} COMBO!!` : `${c} 콤보!!`;
     comboBar.classList.add("show");
   } else {
     comboBar.classList.remove("show");
@@ -1531,7 +1654,8 @@ function reviveWithAd() {
   gameOverModal.classList.remove("show");
   renderBoard();
   renderTray();
-  showFloat(gameMode === "survival" ? "이어하기! +20s" : "이어하기!");
+  const _en = (localStorage.getItem("blockgrid_lang") || ((navigator.language || "").toLowerCase().startsWith("ko") ? "ko" : "en")) === "en";
+  showFloat(gameMode === "survival" ? (_en ? "REVIVED! +20s" : "이어하기! +20s") : (_en ? "REVIVED!" : "이어하기!"));
   playClearSound(2, 2);
 }
 
@@ -1604,7 +1728,7 @@ bgmToggleBtn.addEventListener("click", () => {
   bgmOn = !bgmOn;
   localStorage.setItem("grid7_bgm", bgmOn ? "on" : "off");
   syncBgmBtn();
-  if (bgmOn && lobbyEl.classList.contains("hide")) updateBgmForMode();
+  if (bgmOn) updateBgmForMode();
   else stopAllBgm();
 });
 
@@ -1637,7 +1761,8 @@ document.getElementById("itemRotateBtn").addEventListener("click", () => {
   if (rotateLeft <= 0) {
     // 출시 시 AdMob 보상형 광고 시청 완료 후 +3 충전 위치
     rotateLeft = 3;
-    showFloat("광고 충전! 회전 +3");
+    const _en = (localStorage.getItem("blockgrid_lang") || ((navigator.language || "").toLowerCase().startsWith("ko") ? "ko" : "en")) === "en";
+    showFloat(_en ? "ROTATE +3!" : "광고 충전! 회전 +3");
     syncItemUI();
     saveGameState();
     return;
@@ -1679,13 +1804,27 @@ document.getElementById("stageLobbyBtn").addEventListener("click", () => {
   refreshChallengeBadge();
   refreshResumeBtn();
   lobbyEl.classList.remove("hide");
+  updateBgmForMode();
 });
 document.getElementById("homeBtn").addEventListener("click", () => {
+  document.getElementById("confirmLobbyModal").classList.add("show");
+});
+document.getElementById("cancelLobbyBtn").addEventListener("click", () => {
+  document.getElementById("confirmLobbyModal").classList.remove("show");
+});
+document.getElementById("confirmLobbyModal").addEventListener("click", e => {
+  if (e.target === document.getElementById("confirmLobbyModal")) {
+    document.getElementById("confirmLobbyModal").classList.remove("show");
+  }
+});
+document.getElementById("confirmLobbyBtn").addEventListener("click", () => {
+  document.getElementById("confirmLobbyModal").classList.remove("show");
   stopTimer();
   boardWrap.classList.remove("danger-pulse");
   saveGameState();
   refreshResumeBtn();
   lobbyEl.classList.remove("hide");
+  updateBgmForMode();
 });
 document.getElementById("lobbyRankBtn").addEventListener("click", () => {
   renderRanks("casual");
@@ -1779,7 +1918,10 @@ refreshResumeBtn();
 
 // 1.0초 시크한 스플래시 화면 (탭하면 즉시 스킵)
 const splashEl = document.getElementById("splash");
-const hideSplash = () => splashEl.classList.add("hide");
+const hideSplash = () => {
+  splashEl.classList.add("hide");
+  updateBgmForMode();
+};
 setTimeout(hideSplash, 1000);
 splashEl.addEventListener("click", hideSplash);
 
@@ -1808,9 +1950,12 @@ const I18N = {
     dailyTitle: "오늘의 출석 보상", dailyDesc: "매일 첫 접속 보상으로<br><strong>블록 회전 +1회</strong>를 드립니다.",
     dailyClaim: "보상 받기",
     confTitle: "새 게임을 시작할까요?", confSub: "현재 진행 중인 판은 초기화되며,<br>현재 점수는 순위표에 자동 저장됩니다.",
+    lobbyConfTitle: "로비로 나갈까요?", lobbyConfSub: "현재 진행 상황은 자동 저장되어<br>언제든 이어할 수 있습니다.",
+    leave: "나가기",
     cancel: "취소", confOk: "새로 시작",
     overTitle: "게임 오버!", overSub: "더 이상 놓을 자리가 없어요.",
     revive: "▶ 광고 보고 이어하기 (1회)", retry: "다시 도전하기",
+    themeLabel: "테마", themeDark: "다크", themeLight: "라이트",
     langName: "한국어"
   },
   en: {
@@ -1837,9 +1982,12 @@ const I18N = {
     dailyTitle: "Daily Reward", dailyDesc: "First login today:<br><strong>Block Rotate +1</strong>",
     dailyClaim: "Claim",
     confTitle: "Start a new game?", confSub: "Your current board will reset.<br>Current score is saved to leaderboard.",
+    lobbyConfTitle: "Return to lobby?", lobbyConfSub: "Your progress is auto-saved.<br>You can continue anytime.",
+    leave: "Leave",
     cancel: "Cancel", confOk: "Restart",
     overTitle: "Game Over!", overSub: "No more valid moves.",
     revive: "▶ Watch Ad to Revive (1x)", retry: "Play Again",
+    themeLabel: "Theme", themeDark: "Dark", themeLight: "Light",
     langName: "English"
   }
 };
@@ -1894,11 +2042,35 @@ function applyLanguage() {
   const cH = document.querySelector("#confirmRestartModal h2"); if (cH) cH.textContent = t.confTitle;
   const cS = document.querySelector("#confirmRestartModal .sub"); if (cS) cS.innerHTML = t.confSub;
   setTxt("cancelRestartBtn", t.cancel); setTxt("confirmRestartBtn", t.confOk);
+  setTxt("confirmLobbyTitle", t.lobbyConfTitle);
+  setTxt("confirmLobbySub", t.lobbyConfSub, true);
+  setTxt("cancelLobbyBtn", t.cancel);
+  setTxt("confirmLobbyBtn", t.leave);
   const gH = document.querySelector("#gameOverModal h2"); if (gH) gH.textContent = t.overTitle;
   const gS = document.querySelector("#gameOverModal .sub"); if (gS) gS.textContent = t.overSub;
   setTxt("reviveBtn", t.revive); setTxt("retryBtn", t.retry);
+  setTxt("themeLabel", t.themeLabel);
+  setTxt("themeToggleBtn", appTheme === "light" ? t.themeLight : t.themeDark);
   setTxt("langToggleBtn", t.langName);
+  refreshResumeBtn();
 }
+
+let appTheme = localStorage.getItem("blockgrid_theme") || "dark";
+function applyTheme() {
+  document.body.classList.toggle("light", appTheme === "light");
+  const tb = document.getElementById("themeToggleBtn");
+  const t = I18N[appLang] || I18N.ko;
+  if (tb) {
+    tb.textContent = appTheme === "light" ? t.themeLight : t.themeDark;
+    tb.classList.toggle("on", appTheme === "dark");
+  }
+}
+
+document.getElementById("themeToggleBtn").addEventListener("click", () => {
+  appTheme = (appTheme === "dark") ? "light" : "dark";
+  localStorage.setItem("blockgrid_theme", appTheme);
+  applyTheme();
+});
 
 document.getElementById("langToggleBtn").addEventListener("click", () => {
   appLang = (appLang === "ko") ? "en" : "ko";
@@ -1906,6 +2078,7 @@ document.getElementById("langToggleBtn").addEventListener("click", () => {
   applyLanguage();
 });
 
+applyTheme();
 applyLanguage();
 checkDailyReward();
 </script>
