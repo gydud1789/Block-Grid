@@ -499,6 +499,37 @@
   .confirm-row.show { display: grid; grid-template-columns: 1fr 1fr; }
   .exit-note { font-size: 12px; color: var(--muted); margin: 8px 0 0; display: none; }
 </style>
+<!-- 원스토어 H5 Game SDK v1.2.0 (Web · AI Games) : createSDK → initializeAsync → setLoadingProgress → startGameAsync -->
+<script type="module">
+  import { createSDK } from "https://h5sdk.onestore.net/lib/v1.2.0/onestore-h5-sdk.min.js";
+  const oneSdk = createSDK();
+  const oneBridge = { sdk: oneSdk, supported: false, ready: false, info: null };
+  window.__onestore = oneBridge;
+  (async () => {
+    try {
+      const info = await oneSdk.initializeAsync();
+      if (!info || info.err) return; // 원스토어 호스트 밖(일반 브라우저)에서는 SDK 없이 그대로 실행
+      oneBridge.supported = true;
+      oneBridge.info = info;
+      oneSdk.on("pause", () => window.dispatchEvent(new Event("onestore-pause")));
+      oneSdk.on("resume", () => window.dispatchEvent(new Event("onestore-resume")));
+      oneSdk.on("exit", () => window.dispatchEvent(new Event("onestore-exit")));
+      oneSdk.setLoadingProgress(60);
+      const finish = async () => {
+        oneSdk.setLoadingProgress(100);
+        try {
+          await oneSdk.startGameAsync();
+          oneBridge.ready = true;
+          window.dispatchEvent(new Event("onestore-ready"));
+        } catch (e) { console.warn("[onestore] startGameAsync 실패", e && e.reason, e && e.message); }
+      };
+      if (document.readyState === "complete") finish();
+      else window.addEventListener("load", finish, { once: true });
+    } catch (e) {
+      console.warn("[onestore] initializeAsync 실패", e && e.reason, e && e.message);
+    }
+  })();
+</script>
 </head>
 <body>
 <div class="splash" id="splash" aria-hidden="true">
@@ -803,7 +834,7 @@ let bgmIntense = new Audio("bgm-intense.mp3");
 [bgmLobby, bgmCasual, bgmIntense].forEach(a => {
   a.loop = true;
   a.volume = 0.3;
-  a.preload = "auto";
+  a.preload = "metadata";
   a.addEventListener("ended", () => {
     if (bgmOn && appIsActive && !document.hidden && currentBgm === a) {
       try { a.currentTime = 0; a.play().catch(() => {}); } catch (e) {}
@@ -811,7 +842,6 @@ let bgmIntense = new Audio("bgm-intense.mp3");
   });
 });
 bgmLobby.volume = 0.3;
-try { bgmLobby.load(); } catch (e) {}
 let currentBgm = null;
 let appIsActive = true;
 
@@ -847,6 +877,10 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("pagehide", handleAppPause);
 window.addEventListener("pageshow", handleAppResume);
+// 원스토어 Web SDK 이벤트 — 광고·앱 전환 시 일시정지/복귀
+window.addEventListener("onestore-pause", handleAppPause);
+window.addEventListener("onestore-resume", handleAppResume);
+window.addEventListener("onestore-exit", handleAppPause);
 if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
   window.Capacitor.Plugins.App.addListener("appStateChange", ({ isActive }) => {
     if (isActive) handleAppResume(); else handleAppPause();
