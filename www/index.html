@@ -265,6 +265,9 @@
     font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 4px;
     background: rgba(255,255,255,0.08); color: #a1a1aa;
   }
+  /* Android 네이티브 AdMob 배너가 하단 54px 슬롯을 덮으므로 플레이스홀더 문구만 숨긴다 (공간 유지) */
+  body.native-ads .ad-banner-slot { border-color: transparent; background: transparent; }
+  body.native-ads .ad-banner-slot span { visibility: hidden; }
   .btn-revive {
     width: 100%; min-height: 48px; border: 1px solid rgba(255,255,255,0.22); border-radius: 14px;
     background: #27272a; color: #f4f4f5; margin-bottom: 10px;
@@ -736,6 +739,210 @@
     <button type="button" class="btn-play" id="retryBtn">다시 도전하기</button>
   </div>
 </div>
+
+<!-- Google AdMob 광고 래퍼 (Android Capacitor 네이티브 전용 · 웹/원스토어 H5에서는 아무 것도 하지 않음) -->
+<script>
+/* ============================================================================
+ * Block Grid · 광고 래퍼 (Google AdMob · Android Capacitor 네이티브 전용)
+ * ----------------------------------------------------------------------------
+ * · Android 앱(Capacitor.isNativePlatform() === true)에서만
+ *   @capacitor-community/admob 6.x 플러그인을 호출한다.
+ * · 웹 브라우저 / 원스토어 Web(AI Games) H5 에서는 아무 것도 하지 않는다.
+ *   (원스토어 H5 Game SDK 이벤트 훅과 기존 광고 버튼 폴백 동작은 그대로 유지)
+ *
+ * ■ 테스트 광고 / 무효 트래픽 방지 스위치
+ *   USE_TEST_ADS = false → release 빌드 기본값. 실제 AdMob 광고 단위(AD_UNITS)로 요청
+ *                          (모든 광고 요청에 isTesting: false 를 명시)
+ *   USE_TEST_ADS = true  → 디버그·검증 빌드. Google 공식 테스트 광고 단위로 요청
+ *                          (isTesting: true → 플러그인이 Google 테스트 광고 ID 사용)
+ *   TESTING_DEVICE_IDS    → 실제 광고 단위 그대로 두고 특정 기기만 테스트 광고로 보고 싶을 때
+ *                          adb logcat 에 찍히는 기기 해시 ID
+ *                          ("Use RequestConfiguration.Builder().setTestDeviceIds(...)") 를 넣는다.
+ *                          값이 있을 때만 initializeForTesting: true 로 초기화한다.
+ * ========================================================================== */
+(function () {
+  "use strict";
+
+  // ── 설정 ──────────────────────────────────────────────────────────────────
+  const USE_TEST_ADS = false;
+  const TESTING_DEVICE_IDS = [];
+
+  const APP_ID = "ca-app-pub-4343922005587736~4802590170"; // Block Grid (com.hyozzang.blockgrid)
+  const AD_UNITS = {
+    banner: "ca-app-pub-4343922005587736/9834114521",       // BlockGrid_Banner
+    interstitial: "ca-app-pub-4343922005587736/1764052816", // BlockGrid_Interstitial
+    rewarded: "ca-app-pub-4343922005587736/4937011067",     // BlockGrid_Rewarded
+  };
+  // Google 공식 샘플 테스트 광고 단위 (USE_TEST_ADS = true 일 때만 사용)
+  const TEST_AD_UNITS = {
+    banner: "ca-app-pub-3940256099942544/6300978111",
+    interstitial: "ca-app-pub-3940256099942544/1033173712",
+    rewarded: "ca-app-pub-3940256099942544/5224354917",
+  };
+
+  // Android Capacitor 네이티브 앱에서만 AdMob 사용
+  const isNative = !!(
+    window.Capacitor &&
+    typeof window.Capacitor.isNativePlatform === "function" &&
+    window.Capacitor.isNativePlatform()
+  );
+  const admob = (isNative && window.Capacitor.Plugins && window.Capacitor.Plugins.AdMob) || null;
+  const enabled = !!(isNative && admob);
+
+  let initPromise = null;
+  let initialized = false;
+  let bannerState = "none"; // none | shown | hidden
+  let rewardWaiter = null;
+  let interstitialWaiter = null;
+
+  const unit = (kind) => (USE_TEST_ADS ? TEST_AD_UNITS[kind] : AD_UNITS[kind]);
+  const isTesting = () => !!USE_TEST_ADS;
+
+  function init() {
+    if (!enabled) return Promise.resolve(false);
+    if (initPromise) return initPromise;
+    initPromise = (async () => {
+      try {
+        await admob.initialize({
+          initializeForTesting: TESTING_DEVICE_IDS.length > 0,
+          testingDevices: TESTING_DEVICE_IDS,
+        });
+        await admob.addListener("onRewardedVideoAdReward", () => {
+          if (rewardWaiter) rewardWaiter(true);
+        });
+        await admob.addListener("onRewardedVideoAdDismissed", () => {
+          if (rewardWaiter) rewardWaiter(false);
+        });
+        await admob.addListener("interstitialAdDismissed", () => {
+          if (interstitialWaiter) interstitialWaiter();
+        });
+        initialized = true;
+        return true;
+      } catch (e) {
+        console.warn("[ads] AdMob initialize 실패", e);
+        initPromise = null;
+        return false;
+      }
+    })();
+    return initPromise;
+  }
+
+  // ── 배너 ──────────────────────────────────────────────────────────────────
+  function showBanner() {
+    if (!enabled || !initialized || bannerState === "shown") return Promise.resolve();
+    const resume = bannerState === "hidden";
+    const req = resume
+      ? admob.resumeBanner()
+      : admob.showBanner({
+          adId: unit("banner"),
+          adSize: "ADAPTIVE_BANNER",
+          position: "BOTTOM_CENTER",
+          margin: 0,
+          isTesting: isTesting(),
+        });
+    return Promise.resolve(req)
+      .then(() => { bannerState = "shown"; })
+      .catch((e) => {
+        console.warn("[ads] 배너 표시 실패", e);
+        bannerState = resume ? "hidden" : "none";
+      });
+  }
+
+  function hideBanner() {
+    if (!enabled || !initialized || bannerState !== "shown") return Promise.resolve();
+    return admob.hideBanner()
+      .then(() => { bannerState = "hidden"; })
+      .catch((e) => { console.warn("[ads] 배너 숨김 실패", e); });
+  }
+
+  function setBannerVisible(visible) {
+    if (!enabled || !initialized) return Promise.resolve();
+    return visible ? showBanner() : hideBanner();
+  }
+
+  function removeBanner() {
+    if (!enabled || !initialized || bannerState === "none") return Promise.resolve();
+    bannerState = "none";
+    return admob.removeBanner().catch((e) => { console.warn("[ads] 배너 제거 실패", e); });
+  }
+
+  // ── 전면 광고 ─────────────────────────────────────────────────────────────
+  // 광고가 실제로 표시되어 닫힐 때 resolve(true). 로드 실패·미표시 시 resolve(false).
+  function showInterstitial() {
+    if (!enabled) return Promise.resolve(false);
+    return init().then(async (ok) => {
+      if (!ok) return false;
+      try {
+        await admob.prepareInterstitial({ adId: unit("interstitial"), isTesting: isTesting() });
+      } catch (e) {
+        console.warn("[ads] 전면 광고 로드 실패", e);
+        return false;
+      }
+      return new Promise((resolve) => {
+        let done = false;
+        const finish = (shown) => {
+          if (done) return;
+          done = true;
+          interstitialWaiter = null;
+          clearTimeout(timer);
+          resolve(shown);
+        };
+        const timer = setTimeout(() => finish(true), 120000);
+        interstitialWaiter = () => finish(true);
+        admob.showInterstitial().catch((e) => {
+          console.warn("[ads] 전면 광고 표시 실패", e);
+          finish(false);
+        });
+      });
+    });
+  }
+
+  // ── 보상형 광고 ───────────────────────────────────────────────────────────
+  // 광고 끝까지 보고 보상을 받았을 때만 resolve(true). 조기 닫힘·로드 실패 시 resolve(false).
+  function showRewarded() {
+    if (!enabled) return Promise.resolve(false);
+    return init().then(async (ok) => {
+      if (!ok) return false;
+      try {
+        await admob.prepareRewardVideoAd({ adId: unit("rewarded"), isTesting: isTesting() });
+      } catch (e) {
+        console.warn("[ads] 보상형 광고 로드 실패", e);
+        return false;
+      }
+      return new Promise((resolve) => {
+        let done = false;
+        const finish = (earned) => {
+          if (done) return;
+          done = true;
+          rewardWaiter = null;
+          clearTimeout(timer);
+          resolve(earned);
+        };
+        const timer = setTimeout(() => finish(false), 120000);
+        rewardWaiter = finish;
+        admob.showRewardVideoAd()
+          .then((reward) => { if (reward) finish(true); })
+          .catch((e) => {
+            console.warn("[ads] 보상형 광고 표시 실패", e);
+            finish(false);
+          });
+      });
+    });
+  }
+
+  window.GameAds = {
+    isNative: () => enabled,
+    init,
+    showBanner,
+    hideBanner,
+    setBannerVisible,
+    removeBanner,
+    showInterstitial,
+    showRewarded,
+    config: { USE_TEST_ADS, TESTING_DEVICE_IDS, APP_ID, AD_UNITS, TEST_AD_UNITS },
+  };
+})();
+</script>
 
 <script>
 const SIZE = 7;
@@ -1831,17 +2038,58 @@ window.addEventListener("pointermove", e => {
 window.addEventListener("pointerup", endDrag);
 window.addEventListener("pointercancel", endDrag);
 
-function triggerInterstitialIfNeeded() {
-  // AdMob 전면 광고 훅: 3판마다 1회 호출 지점 (출시 시 AdMob plugin 연결)
-  if (gamesPlayed > 0 && gamesPlayed % 3 === 0) {
-    // Capacitor AdMob showInterstitial() 연동 위치
+// ── 광고(AdMob) — Android 네이티브에서만 실제 광고 호출, 웹/원스토어 H5는 기존 동작 유지 ──
+let adBusy = false;
+function adsNativeAds() { return !!(window.GameAds && window.GameAds.isNative()); }
+function adLangEn() { return (localStorage.getItem("blockgrid_lang") || ((navigator.language || "").toLowerCase().startsWith("ko") ? "ko" : "en")) === "en"; }
+function showAdToast(text) {
+  let el = document.getElementById("adToast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "adToast";
+    el.style.cssText = "position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:9999;max-width:88vw;padding:8px 14px;border-radius:999px;background:rgba(15,23,42,0.94);border:1px solid rgba(253,224,71,0.6);color:#fef08a;font-size:12px;font-weight:800;text-align:center;pointer-events:none;box-shadow:0 8px 22px rgba(0,0,0,0.5);";
+    document.body.appendChild(el);
   }
+  el.textContent = text;
+  el.style.display = "block";
+  clearTimeout(showAdToast._t);
+  showAdToast._t = setTimeout(() => { el.style.display = "none"; }, 2200);
+}
+function adFailToast() {
+  showAdToast(adLangEn() ? "Couldn't load the ad. Please try again." : "광고를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
+}
+
+function triggerInterstitialIfNeeded() {
+  // AdMob 전면 광고: 3판마다 1회 (Android 네이티브에서만 · 웹/원스토어 H5는 아무 것도 하지 않음)
+  if (adsNativeAds() && gamesPlayed > 0 && gamesPlayed % 3 === 0) {
+    return window.GameAds.showInterstitial();
+  }
+  return Promise.resolve(false);
 }
 
 function reviveWithAd() {
   if (reviveUsed) return;
+  if (adsNativeAds()) {
+    if (adBusy) return;
+    adBusy = true;
+    const btn = document.getElementById("reviveBtn");
+    const prev = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = adLangEn() ? "Loading ad…" : "광고 불러오는 중…";
+    window.GameAds.showRewarded().then((ok) => {
+      adBusy = false;
+      btn.disabled = false;
+      btn.textContent = prev;
+      if (ok) applyRevive();
+      else adFailToast();
+    });
+    return;
+  }
+  applyRevive(); // 웹/원스토어 H5 폴백: 기존처럼 즉시 이어하기
+}
+
+function applyRevive() {
   reviveUsed = true;
-  // 출시 시 여기에서 AdMob Rewarded Ad 시청 완료 콜백 후 실행
   const center = Math.floor(SIZE / 2);
   for (let r = center - 1; r <= center + 1; r++) {
     for (let c = center - 1; c <= center + 1; c++) {
@@ -1960,12 +2208,23 @@ vibToggleBtn.addEventListener("click", () => {
 
 document.getElementById("itemRotateBtn").addEventListener("click", () => {
   if (rotateLeft <= 0) {
-    // 출시 시 AdMob 보상형 광고 시청 완료 후 +3 충전 위치
-    rotateLeft = 3;
-    const _en = (localStorage.getItem("blockgrid_lang") || ((navigator.language || "").toLowerCase().startsWith("ko") ? "ko" : "en")) === "en";
-    showFloat(_en ? "ROTATE +3!" : "광고 충전! 회전 +3");
-    syncItemUI();
-    saveGameState();
+    const grant = () => {
+      rotateLeft = 3;
+      showFloat(adLangEn() ? "ROTATE +3!" : "광고 충전! 회전 +3");
+      syncItemUI();
+      saveGameState();
+    };
+    if (adsNativeAds()) {
+      if (adBusy) return;
+      adBusy = true;
+      window.GameAds.showRewarded().then((ok) => {
+        adBusy = false;
+        if (ok) grant();
+        else adFailToast();
+      });
+      return;
+    }
+    grant(); // 웹/원스토어 H5 폴백: 기존처럼 즉시 +3 충전
     return;
   }
   activeItem = activeItem === "rotate" ? null : "rotate";
@@ -2088,12 +2347,33 @@ document.getElementById("buyRot10Btn").addEventListener("click", () => {
   document.getElementById("shopStatusNote").textContent = "출시 후 Google Play 결제로 회전 +20회를 구매할 수 있어요.";
 });
 document.getElementById("freeRotAdBtn").addEventListener("click", () => {
-  rotateLeft += 3;
-  syncItemUI();
-  saveGameState();
-  vibrate(14);
-  playTone(620, 0.09, "triangle", 0.08);
-  document.getElementById("shopStatusNote").textContent = `테스트 충전 완료! (+3회) 현재 회전 ${rotateLeft}회 보유 중이에요.`;
+  const note = document.getElementById("shopStatusNote");
+  const grant = () => {
+    rotateLeft += 3;
+    syncItemUI();
+    saveGameState();
+    vibrate(14);
+    playTone(620, 0.09, "triangle", 0.08);
+  };
+  if (adsNativeAds()) {
+    if (adBusy) return;
+    adBusy = true;
+    const btn = document.getElementById("freeRotAdBtn");
+    btn.disabled = true;
+    window.GameAds.showRewarded().then((ok) => {
+      adBusy = false;
+      btn.disabled = false;
+      if (ok) {
+        grant();
+        note.textContent = adLangEn() ? `Ad reward claimed! (+3) You have ${rotateLeft} rotates.` : `광고 보상 지급 완료! (+3회) 현재 회전 ${rotateLeft}회 보유 중이에요.`;
+      } else {
+        note.textContent = adLangEn() ? "Couldn't load the ad. Please try again." : "광고를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.";
+      }
+    });
+    return;
+  }
+  grant(); // 웹/원스토어 H5 폴백: 기존처럼 즉시 충전
+  note.textContent = `테스트 충전 완료! (+3회) 현재 회전 ${rotateLeft}회 보유 중이에요.`;
 });
 
 document.getElementById("exitGameBtn").addEventListener("click", () => {
@@ -2104,8 +2384,11 @@ document.getElementById("exitGameBtn").addEventListener("click", () => {
 
 document.getElementById("reviveBtn").addEventListener("click", reviveWithAd);
 document.getElementById("retryBtn").addEventListener("click", () => {
-  triggerInterstitialIfNeeded();
-  startNewGame(gameMode);
+  // Android 네이티브 AdMob: 3판마다 전면 광고를 먼저 보여주고 새 게임 시작 (웹/원스토어 H5는 기존처럼 즉시 시작)
+  const next = () => startNewGame(gameMode);
+  const p = triggerInterstitialIfNeeded();
+  if (p && typeof p.then === "function") p.then(next, next);
+  else next();
 });
 
 initBoardDom();
@@ -2125,6 +2408,14 @@ const hideSplash = () => {
 };
 setTimeout(hideSplash, 1000);
 splashEl.addEventListener("click", hideSplash);
+
+// Android 네이티브: 스플래시가 걷힌 뒤 AdMob 초기화 + 하단 배너 표시 (웹/원스토어 H5는 아무 것도 하지 않음)
+if (adsNativeAds()) {
+  document.body.classList.add("native-ads");
+  setTimeout(() => {
+    window.GameAds.init().then((ok) => { if (ok) window.GameAds.showBanner(); });
+  }, 1300);
+}
 
 const I18N = {
   ko: {
