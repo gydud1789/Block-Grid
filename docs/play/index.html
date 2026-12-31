@@ -622,11 +622,7 @@
     </div>
   </div>
 
-  <!-- AdMob 하단 배너 예약 영역 (출시 시 실제 배너 연동) -->
-  <div class="ad-banner-slot" id="adBannerSlot" aria-label="광고 영역">
-    <span class="ad-badge">AD</span>
-    <span>배너 광고 영역 (AdMob 연동 예정)</span>
-  </div>
+  <!-- 원스토어 Web(AI Games)에는 배너 광고 영역을 두지 않는다 -->
 </div>
 
 <div class="drag-layer" id="dragLayer"></div>
@@ -669,7 +665,7 @@
       <button type="button" class="toggle-btn" id="vibToggleBtn">ON</button>
     </div>
     <button type="button" class="set-btn" id="settingsRestartBtn">새 게임 시작</button>
-    <button type="button" class="set-btn" id="openShopBtn">상점 (광고 제거 · 아이템)</button>
+    <button type="button" class="set-btn" id="openShopBtn">상점</button>
     <button type="button" class="set-btn" id="exitGameBtn">종료하기</button>
     <p class="exit-note" id="exitGameNote">상단 닫기(←) 또는 뒤로 가기 버튼으로 종료해 주세요.</p>
     <button type="button" class="btn-play" id="closeSettingsBtn" style="margin-top:14px">닫기</button>
@@ -679,21 +675,7 @@
 <div class="overlay" id="shopModal">
   <div class="modal">
     <h2>상점</h2>
-    <p class="sub">아이템 충전 및 편의 옵션</p>
-    <div class="shop-item">
-      <div class="shop-info">
-        <span class="shop-name">광고 제거 패스</span>
-        <span class="shop-desc">배너 · 전면 광고 영구 제거</span>
-      </div>
-      <button type="button" class="shop-buy" id="buyNoAdsBtn">₩2,900</button>
-    </div>
-    <div class="shop-item">
-      <div class="shop-info">
-        <span class="shop-name">블록 회전 +20회</span>
-        <span class="shop-desc">즉시 20회 충전 (인앱결제 예정)</span>
-      </div>
-      <button type="button" class="shop-buy" id="buyRot10Btn">₩1,100</button>
-    </div>
+    <p class="sub">아이템 충전</p>
     <div class="shop-item">
       <div class="shop-info">
         <span class="shop-name">무료 회전 +3회</span>
@@ -701,7 +683,7 @@
       </div>
       <button type="button" class="shop-buy alt" id="freeRotAdBtn">▶ 광고 보기</button>
     </div>
-    <p class="shop-note" id="shopStatusNote">※ 실제 결제는 플레이스토어 출시 시 Google Play 결제로 연동됩니다.</p>
+    <p class="shop-note" id="shopStatusNote"></p>
     <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:14px">
       <button type="button" class="set-btn" id="backToSettingsBtn" style="margin-top:0; min-height:50px">← 뒤로 가기</button>
       <button type="button" class="btn-play" id="closeShopBtn">닫기</button>
@@ -2519,7 +2501,7 @@ confirmRestartModal.addEventListener("click", e => { if (e.target === confirmRes
 
 document.getElementById("openShopBtn").addEventListener("click", () => {
   settingsModal.classList.remove("show");
-  document.getElementById("shopStatusNote").textContent = "※ 실제 결제는 플레이스토어 출시 시 Google Play 결제로 연동됩니다.";
+  const openNote = document.getElementById("shopStatusNote"); if (openNote) openNote.textContent = "";
   shopModal.classList.add("show");
 });
 document.getElementById("backToSettingsBtn").addEventListener("click", () => {
@@ -2529,12 +2511,6 @@ document.getElementById("backToSettingsBtn").addEventListener("click", () => {
 document.getElementById("closeShopBtn").addEventListener("click", () => shopModal.classList.remove("show"));
 shopModal.addEventListener("click", e => { if (e.target === shopModal) shopModal.classList.remove("show"); });
 
-document.getElementById("buyNoAdsBtn").addEventListener("click", () => {
-  document.getElementById("shopStatusNote").textContent = "출시 후 Google Play 결제로 광고 제거 패스를 구매할 수 있어요.";
-});
-document.getElementById("buyRot10Btn").addEventListener("click", () => {
-  document.getElementById("shopStatusNote").textContent = "출시 후 Google Play 결제로 회전 +20회를 구매할 수 있어요.";
-});
 document.getElementById("freeRotAdBtn").addEventListener("click", () => {
   const note = document.getElementById("shopStatusNote");
   const grant = () => {
@@ -2623,19 +2599,16 @@ const I18N = {
     challenge: "도전 모드", challengeDesc: "랜덤 블록 배치 · 1~50 스테이지 정복",
     rankBtn: "🏆 순위표", setBtn: "⚙ 설정",
     score: "점수", best: "최고", rotBtn: "↻ 블록 회전 (90°)",
-    holdEmpty: "킵", adBanner: "배너 광고 영역 (AdMob 연동 예정)",
+    holdEmpty: "킵",
     rankTitle: "순위표 (TOP 5)", rankSub: "모드별 최고 점수 1위~5위",
     tabCasual: "캐주얼", tabSurvival: "서바이벌", close: "닫기",
     setTitle: "설정", setSub: "게임 환경 및 기록 관리",
     bgm: "배경음악 (BGM)", sfx: "효과음", vib: "진동 (햅틱)",
-    restart: "새 게임 시작", shopOpen: "상점 (광고 제거 · 아이템)", exit: "종료하기",
+    restart: "새 게임 시작", shopOpen: "상점", exit: "종료하기",
     exitNote: "상단 닫기(←) 또는 뒤로 가기 버튼으로 종료해 주세요.",
-    shopTitle: "상점", shopSub: "아이템 충전 및 편의 옵션",
-    shopNoAds: "광고 제거 패스", shopNoAdsDesc: "배너 · 전면 광고 영구 제거",
-    shopRot: "블록 회전 +20회", shopRotDesc: "즉시 20회 충전 (인앱결제 예정)",
+    shopTitle: "상점", shopSub: "아이템 충전",
     shopFree: "무료 회전 +3회", shopFreeDesc: "짧은 광고 시청 후 즉시 충전",
     shopWatch: "▶ 광고 보기", shopBack: "← 뒤로 가기",
-    shopNote: "※ 실제 결제는 플레이스토어 출시 시 Google Play 결제로 연동됩니다.",
     stageTitle: "도전 모드 (S1~S50)",
     dailyTitle: "오늘의 출석 보상", dailyDesc: "매일 첫 접속 보상으로<br><strong>블록 회전 +1회</strong>를 드립니다.",
     dailyClaim: "보상 받기",
@@ -2655,19 +2628,16 @@ const I18N = {
     challenge: "Challenge Mode", challengeDesc: "Pre-filled blocks · 50 curated stages",
     rankBtn: "🏆 Ranks", setBtn: "⚙ Settings",
     score: "SCORE", best: "BEST", rotBtn: "↻ Rotate Block (90°)",
-    holdEmpty: "HOLD", adBanner: "Banner Ad Space (AdMob Ready)",
+    holdEmpty: "HOLD",
     rankTitle: "Leaderboard (TOP 5)", rankSub: "Best 5 scores per mode",
     tabCasual: "Casual", tabSurvival: "Survival", close: "Close",
     setTitle: "Settings", setSub: "Preferences & controls",
     bgm: "Music (BGM)", sfx: "Sound FX", vib: "Vibration",
-    restart: "New Game", shopOpen: "Shop (Remove Ads · Items)", exit: "Exit",
+    restart: "New Game", shopOpen: "Shop", exit: "Exit",
     exitNote: "Use the top back button to close the app.",
-    shopTitle: "Shop", shopSub: "Items & upgrades",
-    shopNoAds: "Remove Ads Pass", shopNoAdsDesc: "Permanently remove banner & interstitial ads",
-    shopRot: "Rotate +20 Pack", shopRotDesc: "Instant 20 rotations (In-app purchase)",
+    shopTitle: "Shop", shopSub: "Item refill",
     shopFree: "Free Rotate +3", shopFreeDesc: "Watch a short ad to refill",
     shopWatch: "▶ Watch Ad", shopBack: "← Back",
-    shopNote: "* Real billing connects via Google Play on release.",
     stageTitle: "Challenge (S1–S50)",
     dailyTitle: "Daily Reward", dailyDesc: "First login today:<br><strong>Block Rotate +1</strong>",
     dailyClaim: "Claim",
@@ -2701,7 +2671,6 @@ function applyLanguage() {
   setTxt("scoreLabel", t.score); setTxt("bestLabel", t.best);
   setTxt("rotLabel", t.rotBtn);
   const he = document.querySelector(".hold-empty"); if (he) he.textContent = t.holdEmpty;
-  const adTxt = document.querySelector("#adBannerSlot span:last-child"); if (adTxt) adTxt.textContent = t.adBanner;
   const rH = document.querySelector("#rankModal h2"); if (rH) rH.textContent = t.rankTitle;
   const rS = document.querySelector("#rankModal .sub"); if (rS) rS.textContent = t.rankSub;
   const rc = document.querySelector('[data-rank-mode="casual"]'); if (rc) rc.textContent = t.tabCasual;
@@ -2716,14 +2685,9 @@ function applyLanguage() {
   const shS = document.querySelector("#shopModal .sub"); if (shS) shS.textContent = t.shopSub;
   const shNames = document.querySelectorAll("#shopModal .shop-name");
   const shDescs = document.querySelectorAll("#shopModal .shop-desc");
-  if (shNames[0]) shNames[0].textContent = t.shopNoAds;
-  if (shDescs[0]) shDescs[0].textContent = t.shopNoAdsDesc;
-  if (shNames[1]) shNames[1].textContent = t.shopRot;
-  if (shDescs[1]) shDescs[1].textContent = t.shopRotDesc;
-  if (shNames[2]) shNames[2].textContent = t.shopFree;
-  if (shDescs[2]) shDescs[2].textContent = t.shopFreeDesc;
+  if (shNames[0]) shNames[0].textContent = t.shopFree;
+  if (shDescs[0]) shDescs[0].textContent = t.shopFreeDesc;
   setTxt("freeRotAdBtn", t.shopWatch); setTxt("backToSettingsBtn", t.shopBack); setTxt("closeShopBtn", t.close);
-  setTxt("shopStatusNote", t.shopNote);
   const stH = document.querySelector("#stageSelectModal h2"); if (stH) stH.textContent = t.stageTitle;
   setTxt("closeStageSelectBtn", t.close);
   const dH = document.querySelector("#dailyModal h2"); if (dH) dH.textContent = t.dailyTitle;
