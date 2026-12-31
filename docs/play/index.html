@@ -683,6 +683,20 @@
       </div>
       <button type="button" class="shop-buy alt" id="freeRotAdBtn">▶ 광고 보기</button>
     </div>
+    <div class="shop-item">
+      <div class="shop-info">
+        <span class="shop-name">광고 제거 패스</span>
+        <span class="shop-desc">전면 광고를 더 이상 보지 않아요 · 1회 구매로 영구 적용</span>
+      </div>
+      <button type="button" class="shop-buy" id="buyNoAdsBtn">₩2,900 구매</button>
+    </div>
+    <div class="shop-item">
+      <div class="shop-info">
+        <span class="shop-name">블록 회전 +20회</span>
+        <span class="shop-desc">블록 회전 아이템 +20회 즉시 충전</span>
+      </div>
+      <button type="button" class="shop-buy" id="buyRotateBtn">₩1,100 구매</button>
+    </div>
     <p class="shop-note" id="shopStatusNote"></p>
     <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:14px">
       <button type="button" class="set-btn" id="backToSettingsBtn" style="margin-top:0; min-height:50px">← 뒤로 가기</button>
@@ -883,6 +897,7 @@
   // ── 전면 광고 ─────────────────────────────────────────────────────────────
   // 광고가 실제로 표시되어 닫힐 때 resolve(true). 로드 실패·미표시 시 resolve(false).
   function showInterstitial() {
+    if (typeof window.isNoAds === "function" && window.isNoAds()) return Promise.resolve(false); // 광고 제거 패스: 전면 광고 원천 차단
     if (!enabled) return Promise.resolve(false);
     return init().then(async (ok) => {
       if (!ok) return false;
@@ -1050,6 +1065,7 @@
 
   // 전면 광고: resolve(객체) — reject 하지 않는다.
   async function showInterstitial() {
+    if (typeof window.isNoAds === "function" && window.isNoAds()) return { ok: false, reason: "no_ads" }; // 광고 제거 패스: 전면 광고 원천 차단
     var b = bridge();
     if (!b || !isSupported("interstitial")) return { ok: false, reason: "unsupported" };
     if (inFlight) return { ok: false, reason: "busy" };
@@ -1078,6 +1094,132 @@
 
   window.addEventListener("onestore-supported", preload);
   window.addEventListener("onestore-ready", preload);
+})();
+</script>
+
+<!-- 원스토어 H5 Game SDK 인앱결제(IAP) + Cloudflare Worker 검증 브리지 (Block Grid · 0001016487) -->
+<script>
+(function () {
+  "use strict";
+  var CLIENT_ID = "0001016487";
+  var WORKER_URL = "https://monodesk-onestore-iap.gydud1789.workers.dev/verify-and-consume";
+  var NO_ADS_KEY = "bg_no_ads";
+  var PENDING_KEY = "bg_iap_pending";
+  // consumable=true → 서버 검증+consume 후 지급 / false → 서버 검증+acknowledge 후 영구 적용
+  var PRODUCTS = {
+    bg_remove_ads: { consumable: false, price: 2900 },
+    bg_rotate_20: { consumable: true, price: 1100 }
+  };
+  var busy = false;
+
+  function bridge() {
+    var b = window.__onestore;
+    return b && b.supported && b.sdk && b.sdk.iap ? b : null;
+  }
+  function isHost() { return !!bridge(); }
+  function isSupported(feature) {
+    var b = bridge();
+    if (!b) return false;
+    try { return feature ? !!b.sdk.iap.isSupported(feature) : !!b.sdk.iap.isSupported(); } catch (e) { return false; }
+  }
+  window.isNoAds = function () {
+    try { return localStorage.getItem(NO_ADS_KEY) === "1"; } catch (e) { return false; }
+  };
+
+  function readPending() {
+    try { var v = JSON.parse(localStorage.getItem(PENDING_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+  }
+  function writePending(list) { try { localStorage.setItem(PENDING_KEY, JSON.stringify(list)); } catch (e) {} }
+  function addPending(productId, purchaseToken) {
+    var list = readPending().filter(function (x) { return x && x.purchaseToken !== purchaseToken; });
+    list.push({ productId: productId, purchaseToken: purchaseToken, at: Date.now() });
+    writePending(list);
+  }
+  function removePending(purchaseToken) {
+    writePending(readPending().filter(function (x) { return x && x.purchaseToken !== purchaseToken; }));
+  }
+
+  async function verifyAndConsume(productId, purchaseToken) {
+    var res = await fetch(WORKER_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clientId: CLIENT_ID, productId: productId, purchaseToken: purchaseToken }),
+    });
+    var data = null;
+    try { data = await res.json(); } catch (e) {}
+    return data || { ok: false, verified: false, consumed: false, error: "bad_response_" + res.status };
+  }
+
+  // 구매 → 서버 검증·소비 → 서버가 ok=true 를 준 경우에만 ok:true. reject 하지 않는다.
+  async function purchase(productId) {
+    if (!PRODUCTS[productId]) return { ok: false, reason: "unknown_product" };
+    if (!bridge()) return { ok: false, reason: "not_in_onestore" };
+    if (!isSupported("purchase")) return { ok: false, reason: "platform_not_supported" };
+    if (busy) return { ok: false, reason: "already_processing" };
+    busy = true;
+    try {
+      var result = null;
+      try {
+        result = await bridge().sdk.iap.purchase({
+          productId: productId,
+          developerPayload: "bg-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8),
+        });
+      } catch (e) {
+        return { ok: false, reason: (e && e.reason) || "internal_error" };
+      }
+      var token = result && result.purchaseToken;
+      if (!token) return { ok: false, reason: "no_purchase_token" };
+      addPending(productId, token); // 지급 전에 저장 → 검증 실패·앱 종료 후에도 다음 실행에서 재검증
+      var v = null;
+      try { v = await verifyAndConsume(productId, token); }
+      catch (e) { return { ok: false, reason: "verify_network_error", pending: true, purchaseToken: token }; }
+      if (v && v.ok === true && v.verified === true) {
+        if (PRODUCTS[productId].consumable && v.consumed !== true) {
+          return { ok: false, reason: "consume_failed", verified: true, purchaseToken: token };
+        }
+        removePending(token);
+        return { ok: true, verified: true, consumed: !!v.consumed, purchaseId: result.purchaseId, purchaseToken: token };
+      }
+      return { ok: false, reason: (v && (v.error || v.upstreamCode)) || "verify_failed", verified: !!(v && v.verified), purchaseToken: token };
+    } finally {
+      busy = false;
+    }
+  }
+
+  // 미지급(검증 대기) 건 재검증: 서버가 ok=true 를 준 상품마다 onGrant(productId, data) 호출
+  async function resumePending(onGrant) {
+    var list = readPending();
+    if (!list.length) return;
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      if (!item || !PRODUCTS[item.productId] || !item.purchaseToken) { if (item && item.purchaseToken) removePending(item.purchaseToken); continue; }
+      try {
+        var v = await verifyAndConsume(item.productId, item.purchaseToken);
+        if (v && v.ok === true && v.verified === true) {
+          if (PRODUCTS[item.productId].consumable && v.consumed !== true) continue;
+          removePending(item.purchaseToken);
+          if (typeof onGrant === "function") onGrant(item.productId, v);
+        } else if (v && v.error === "purchase_not_completed") {
+          removePending(item.purchaseToken); // 취소된 구매는 정리
+        }
+      } catch (e) { /* 네트워크 오류: 다음 실행에서 다시 시도 */ }
+    }
+  }
+
+  // 상품 가격 조회(선택): 지원되면 스토어 등록가(소비자가)로 버튼 문구를 갱신한다.
+  async function getPrices(productIds) {
+    if (!isSupported("getProductDetails")) return null;
+    try { return await bridge().sdk.iap.getProductDetailsAsync(productIds); } catch (e) { return null; }
+  }
+
+  window.OneStoreIAP = {
+    clientId: CLIENT_ID,
+    isHost: isHost,
+    isSupported: isSupported,
+    purchase: purchase,
+    resumePending: resumePending,
+    getPrices: getPrices,
+  };
 })();
 </script>
 
@@ -1140,6 +1282,7 @@ let vibOn = localStorage.getItem("grid7_vibrate") !== "off";
 let reviveUsed = false;
 let rotateLeft = 5;
 let bonusRotate = Number(localStorage.getItem("grid7_bonus_rot") || 0);
+let noAds = (typeof window.isNoAds === "function" && window.isNoAds()) || false; // 광고 제거 패스(서버 검증 후에만 저장됨)
 let activeItem = null; // null | "rotate"
 let bgmLobby = new Audio("bgm-lobby.mp3");
 let bgmCasual = new Audio("bgm-casual.mp3");
@@ -2221,12 +2364,14 @@ function showAdToast(text) {
   clearTimeout(showAdToast._t);
   showAdToast._t = setTimeout(() => { el.style.display = "none"; }, 2200);
 }
-function adFailToast() {
-  showAdToast(adLangEn() ? "Couldn't load the ad. Please try again." : "광고를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
+function adFailToast(reason) {
+  const code = reason ? " (" + reason + ")" : "";
+  showAdToast((adLangEn() ? "Couldn't load the ad. Please try again." : "광고를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.") + code);
 }
 
 function triggerInterstitialIfNeeded() {
   // 전면 광고: 3판마다 1회 (Android AdMob / 원스토어 H5 SDK 둘 다 게임 오버 후 '다시 도전' 시점에만 · 일반 웹 단독은 호출 안 함)
+  if (typeof window.isNoAds === "function" && window.isNoAds()) return Promise.resolve(false); // 광고 제거 패스: 전면 광고 원천 차단
   if (gamesPlayed > 0 && gamesPlayed % 3 === 0) {
     const prov = adProvider("interstitial");
     if (prov === "native") return window.GameAds.showInterstitial();
@@ -2251,12 +2396,12 @@ function reviveWithAd() {
     btn.disabled = false;
     btn.textContent = prev;
     if (res && res.ok) applyRevive();
-    else adFailToast();
+    else adFailToast(res && res.reason);
   }).catch(() => {
     adBusy = false;
     btn.disabled = false;
     btn.textContent = prev;
-    adFailToast();
+    adFailToast("exception");
   });
 }
 
@@ -2502,6 +2647,8 @@ confirmRestartModal.addEventListener("click", e => { if (e.target === confirmRes
 document.getElementById("openShopBtn").addEventListener("click", () => {
   settingsModal.classList.remove("show");
   const openNote = document.getElementById("shopStatusNote"); if (openNote) openNote.textContent = "";
+  refreshIapButtons();
+  refreshIapPrices();
   shopModal.classList.add("show");
 });
 document.getElementById("backToSettingsBtn").addEventListener("click", () => {
@@ -2527,7 +2674,7 @@ document.getElementById("freeRotAdBtn").addEventListener("click", () => {
     return;
   }
   if (prov === "unsupported") {
-    note.textContent = adLangEn() ? "Ads are not supported in this app version." : "이 앱 버전에서는 광고를 지원하지 않아요.";
+    note.textContent = (adLangEn() ? "Ads are not supported in this app version." : "이 앱 버전에서는 광고를 지원하지 않아요.") + " (platform_not_supported)";
     return;
   }
   if (adBusy) return;
@@ -2541,14 +2688,116 @@ document.getElementById("freeRotAdBtn").addEventListener("click", () => {
       grant();
       note.textContent = adLangEn() ? `Ad reward claimed! (+3) You have ${rotateLeft} rotates.` : `광고 보상 지급 완료! (+3회) 현재 회전 ${rotateLeft}회 보유 중이에요.`;
     } else {
-      note.textContent = adLangEn() ? "Couldn't load the ad. Please try again." : "광고를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.";
+      const rc = res && res.reason ? " (" + res.reason + ")" : "";
+      note.textContent = (adLangEn() ? "Couldn't load the ad. Please try again." : "광고를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.") + rc;
     }
   }).catch(() => {
     adBusy = false;
     btn.disabled = false;
-    note.textContent = adLangEn() ? "Couldn't load the ad. Please try again." : "광고를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.";
+    note.textContent = (adLangEn() ? "Couldn't load the ad. Please try again." : "광고를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.") + " (exception)";
   });
 });
+
+// ── 원스토어 인앱결제(IAP): Cloudflare Worker 서버 검증을 통과한 경우에만 지급 ──
+const IAP_REASON = {
+  user_cancelled: ["결제를 취소했어요.", "Purchase cancelled."],
+  already_owned: ["이미 구매한 상품이에요. 재설치 후 적용이 안 되면 고객센터에 문의해 주세요.", "You already own this item."],
+  payment_failed: ["결제에 실패했어요. 결제 수단을 확인해 주세요.", "Payment failed. Please check your payment method."],
+  need_login: ["원스토어 앱에 로그인한 뒤 다시 시도해 주세요.", "Please sign in to the ONE store app and try again."],
+  need_update: ["원스토어 앱을 최신 버전으로 업데이트해 주세요.", "Please update the ONE store app."],
+  platform_not_supported: ["원스토어 앱에서만 구매할 수 있어요.", "Purchases are available only in the ONE store app."],
+  not_in_onestore: ["원스토어 앱에서만 구매할 수 있어요.", "Purchases are available only in the ONE store app."],
+  already_processing: ["이미 결제 창이 열려 있어요.", "A purchase window is already open."],
+  service_unavailable: ["네트워크 오류로 결제를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.", "Network error. Please try again."],
+  timeout: ["결제 확인 시간이 초과됐어요. 잠시 후 다시 시도해 주세요.", "Purchase timed out. Please try again."],
+  verify_network_error: ["결제는 접수됐어요. 확인 서버 연결이 끊겨서 게임을 다시 열 때 자동으로 확인해요.", "Payment received. Verification will finish automatically next time you open the game."],
+  verify_failed: ["결제 확인에 실패했어요. 잠시 후 다시 시도해 주세요.", "Purchase verification failed. Please try again."],
+  consume_failed: ["결제 확인 중 오류가 났어요. 게임을 다시 열면 자동으로 다시 확인해요.", "Verification is pending. It will finish automatically next time you open the game."],
+  acknowledge_failed: ["결제 확인 중 오류가 났어요. 게임을 다시 열면 자동으로 다시 확인해요.", "Verification is pending. It will finish automatically next time you open the game."],
+  server_not_configured: ["결제 서버 설정이 아직 끝나지 않았어요.", "The payment server is not configured yet."],
+  unknown_product: ["판매 중이 아닌 상품이에요.", "This item is not for sale."],
+};
+function iapReasonText(reason) {
+  const r = IAP_REASON[reason];
+  if (r) return adLangEn() ? r[1] : r[0];
+  return adLangEn() ? "Please try again in a moment." : "잠시 후 다시 시도해 주세요.";
+}
+function iapStatus(text) { const note = document.getElementById("shopStatusNote"); if (note) note.textContent = text; }
+function refreshIapButtons() {
+  const b = document.getElementById("buyNoAdsBtn");
+  if (!b) return;
+  if (noAds || (typeof window.isNoAds === "function" && window.isNoAds())) { b.disabled = true; b.textContent = adLangEn() ? "Owned ✓" : "구매 완료 ✓"; }
+}
+function refreshIapPrices() {
+  const IAP = window.OneStoreIAP;
+  if (!IAP || !IAP.isHost() || !IAP.isSupported("getProductDetails")) return;
+  IAP.getPrices(["bg_remove_ads", "bg_rotate_20"]).then((list) => {
+    if (!list || !list.length) return;
+    list.forEach((p) => {
+      const btn = p.productId === "bg_remove_ads" ? document.getElementById("buyNoAdsBtn") : p.productId === "bg_rotate_20" ? document.getElementById("buyRotateBtn") : null;
+      if (!btn || btn.disabled) return;
+      const won = p.priceAmountMicros ? Math.round(p.priceAmountMicros / 1000000) : Number(p.price);
+      if (won > 0) btn.textContent = "₩" + won.toLocaleString("ko-KR") + (adLangEn() ? " Buy" : " 구매");
+    });
+  }).catch(() => {});
+}
+function grantIapProduct(productId) {
+  if (productId === "bg_remove_ads") {
+    noAds = true;
+    try { localStorage.setItem("bg_no_ads", "1"); } catch (e) {}
+    refreshIapButtons();
+  } else if (productId === "bg_rotate_20") {
+    if (lobbyEl.classList.contains("hide")) {
+      rotateLeft += 20; // 진행 중인 판에 즉시 충전
+      syncItemUI();
+      saveGameState();
+    } else {
+      bonusRotate += 20; // 로비에서 구매: 다음 판 시작 시 5+bonusRotate 로 반영
+      try { localStorage.setItem("grid7_bonus_rot", String(bonusRotate)); } catch (e) {}
+    }
+  }
+}
+let iapBusy = false;
+function buyIapProduct(productId) {
+  const IAP = window.OneStoreIAP;
+  if (!IAP || iapBusy) return;
+  if (!IAP.isHost()) { iapStatus(iapReasonText("not_in_onestore")); return; }
+  if (!IAP.isSupported("purchase")) { iapStatus(iapReasonText("platform_not_supported") + " (platform_not_supported)"); return; }
+  const btn = productId === "bg_remove_ads" ? document.getElementById("buyNoAdsBtn") : document.getElementById("buyRotateBtn");
+  iapBusy = true;
+  if (btn) btn.disabled = true;
+  iapStatus(adLangEn() ? "Checking your purchase…" : "결제 확인 중…");
+  IAP.purchase(productId).then((res) => {
+    iapBusy = false;
+    if (btn) btn.disabled = false;
+    if (res && res.ok) {
+      grantIapProduct(productId);
+      iapStatus(productId === "bg_remove_ads"
+        ? (adLangEn() ? "Ad-free pass activated! Full-screen ads are now off." : "광고 제거 패스 적용 완료! 이제 전면 광고가 나오지 않아요.")
+        : (adLangEn() ? "Purchase complete! +20 rotates added." : "구매 완료! 블록 회전 +20회가 충전됐어요."));
+      vibrate(18); playTone(660, 0.1, "triangle", 0.08);
+      return;
+    }
+    if (productId === "bg_remove_ads") refreshIapButtons();
+    const reason = res && res.reason;
+    if (reason === "user_cancelled") { iapStatus(iapReasonText(reason)); return; }
+    iapStatus(iapReasonText(reason) + (reason ? " (" + reason + ")" : ""));
+  }).catch(() => {
+    iapBusy = false;
+    if (btn) btn.disabled = false;
+    iapStatus(iapReasonText("verify_failed"));
+  });
+}
+document.getElementById("buyNoAdsBtn").addEventListener("click", () => buyIapProduct("bg_remove_ads"));
+document.getElementById("buyRotateBtn").addEventListener("click", () => buyIapProduct("bg_rotate_20"));
+if (window.OneStoreIAP) {
+  window.OneStoreIAP.resumePending((productId) => {
+    grantIapProduct(productId);
+    iapStatus(adLangEn() ? "Previous purchase restored." : "이전에 결제한 상품이 적용됐어요.");
+  });
+}
+refreshIapButtons();
+window.addEventListener("onestore-ready", () => { refreshIapButtons(); refreshIapPrices(); });
 
 document.getElementById("exitGameBtn").addEventListener("click", () => {
   try { window.close(); } catch (e) {}
@@ -2609,6 +2858,10 @@ const I18N = {
     shopTitle: "상점", shopSub: "아이템 충전",
     shopFree: "무료 회전 +3회", shopFreeDesc: "짧은 광고 시청 후 즉시 충전",
     shopWatch: "▶ 광고 보기", shopBack: "← 뒤로 가기",
+    shopNoAds: "광고 제거 패스", shopNoAdsDesc: "전면 광고를 더 이상 보지 않아요 · 1회 구매로 영구 적용",
+    shopNoAdsBuy: "₩2,900 구매", shopNoAdsOwned: "구매 완료 ✓",
+    shopRotate: "블록 회전 +20회", shopRotateDesc: "블록 회전 아이템 +20회 즉시 충전",
+    shopRotateBuy: "₩1,100 구매",
     stageTitle: "도전 모드 (S1~S50)",
     dailyTitle: "오늘의 출석 보상", dailyDesc: "매일 첫 접속 보상으로<br><strong>블록 회전 +1회</strong>를 드립니다.",
     dailyClaim: "보상 받기",
@@ -2638,6 +2891,10 @@ const I18N = {
     shopTitle: "Shop", shopSub: "Item refill",
     shopFree: "Free Rotate +3", shopFreeDesc: "Watch a short ad to refill",
     shopWatch: "▶ Watch Ad", shopBack: "← Back",
+    shopNoAds: "Remove Ads Pass", shopNoAdsDesc: "No more full-screen ads · One-time purchase, applied forever",
+    shopNoAdsBuy: "₩2,900 Buy", shopNoAdsOwned: "Owned ✓",
+    shopRotate: "Rotate +20", shopRotateDesc: "Instantly add 20 block rotates",
+    shopRotateBuy: "₩1,100 Buy",
     stageTitle: "Challenge (S1–S50)",
     dailyTitle: "Daily Reward", dailyDesc: "First login today:<br><strong>Block Rotate +1</strong>",
     dailyClaim: "Claim",
@@ -2687,6 +2944,12 @@ function applyLanguage() {
   const shDescs = document.querySelectorAll("#shopModal .shop-desc");
   if (shNames[0]) shNames[0].textContent = t.shopFree;
   if (shDescs[0]) shDescs[0].textContent = t.shopFreeDesc;
+  if (shNames[1]) shNames[1].textContent = t.shopNoAds;
+  if (shDescs[1]) shDescs[1].textContent = t.shopNoAdsDesc;
+  if (shNames[2]) shNames[2].textContent = t.shopRotate;
+  if (shDescs[2]) shDescs[2].textContent = t.shopRotateDesc;
+  setTxt("buyNoAdsBtn", (noAds || (typeof window.isNoAds === "function" && window.isNoAds())) ? t.shopNoAdsOwned : t.shopNoAdsBuy);
+  setTxt("buyRotateBtn", t.shopRotateBuy);
   setTxt("freeRotAdBtn", t.shopWatch); setTxt("backToSettingsBtn", t.shopBack); setTxt("closeShopBtn", t.close);
   const stH = document.querySelector("#stageSelectModal h2"); if (stH) stH.textContent = t.stageTitle;
   setTxt("closeStageSelectBtn", t.close);
